@@ -1,0 +1,371 @@
+# Pipe ER — Roadmap, Milestones & Task Queue
+
+**Audience:** coding agents (including smaller/cheaper models) picking up work in later sessions.
+**Last planned:** 2026-12-12. **Status of record:** the checkboxes and the Progress Log at the bottom of this file.
+
+---
+
+## 0. How to use this file (read first, every session)
+
+1. Read, in this order: `AGENTS.md` → `SPEC.md` → `docs/FIXTURES.md` → this file (§1–§3, then your task).
+2. Pick the **first unchecked task** in the lowest open milestone. Do **one task per session** unless it is tiny.
+3. Do not start a milestone until the previous milestone's **Gate** passes and the user has reviewed it
+   (`KICKOFF_PROMPT.md` requires a pause for review after each gate).
+4. When a task is done: run its **Done when** checks, tick its checkbox here, and append one entry to the
+   **Progress Log** (§7): date, task ID, commands run, results, anything surprising.
+5. **Stop and ask the user** (do not improvise) when:
+   - a gate command still fails after two honest fix attempts;
+   - you need a dependency that is not in the allow-list (§2.3);
+   - gzipped `.wasm` exceeds 80 KB (81,920 bytes);
+   - `SPEC.md`/`docs/FIXTURES.md` look wrong or contradict each other — never edit a fixture to make a test pass;
+   - you are tempted to pull in a **Backlog** item (§6). Backlog items need explicit user approval.
+6. **Commits:** only when the user asks. One commit per task, conventional prefix (`feat(core):`, `test(core):`,
+   `feat(web):`, `ci:`, `docs:`). The user is the sole author: no co-author trailers, no assistant/AI attribution,
+   no session links — in commit messages, PR bodies, code comments or docs.
+7. **Never** publish, post, push to a new remote, or create the GitHub repo yourself. Launch posts (§5, M4) are human tasks.
+
+---
+
+## 1. Source of truth & how the research fits
+
+Authority order (higher wins on conflict):
+
+1. `AGENTS.md` (engineering contract)
+2. `SPEC.md` (v1.0 game + API spec)
+3. `docs/FIXTURES.md` (golden test oracles)
+4. This file (task breakdown + decisions in §2)
+5. `docs/research/*.md` (background only — **not** a spec)
+
+The three research docs were written for slightly different projects ("MSH|^~&|: Interoperability Survival",
+"[GAME_TITLE]", "Pipe & Hat: 2 AM"). They are useful for UX, audio, launch and future content, but several
+recommendations **conflict** with the contract. Resolve every conflict like this:
+
+| Topic | Research says | Contract says | Do for v1.0 |
+|---|---|---|---|
+| Engine language | TypeScript engine, Svelte 5 or React 19 | Rust core → WASM, React + TS + Vite | Contract |
+| Game name | three different working titles | **Pipe ER** | Pipe ER |
+| PRNG / daily seed | cyrb128 + sfc32 in JS, UTC date | SplitMix64 in Rust, **local** `YYYY-MM-DD` | Contract (`prng.rs` already does this) |
+| Pipeline blocks | 6 blocks B1–B6 with per-block quick-patches | 5 `PipelineRule` kinds, ≤4 slots on rail | Contract; B1–B6 → Backlog BL-3 |
+| Shift content | ER/EMPI/DST/Radiology/MedVantage scenarios, M01–M12 bugs | `SPEC.md` §4 five shifts, 6 `BugKind`s | Contract; research bugs → Backlog BL-2 |
+| ACK codes | AE = retryable, AR = terminal reject + dead-letter queue | `AcceptAA` / `RejectAE` / `Quarantine` | Contract; AR semantics → Backlog BL-1 (core already has `AckCode::AR`) |
+| Small screens | Mobile "triage preview" below 900px | Friendly notice below 1024px, no mobile layout | Contract |
+| WASM size | "target < 50 KB gz" | hard gate < 80 KB gz | 80 KB is the gate; < 50 KB is a nice-to-have |
+| Engine tests | Vitest + fast-check | `cargo test` | `cargo test` (seeded property tests in Rust, M1.5) |
+| Hospital/vendor names | `STJUDE_MEM`, `MedVantage` | synthetic `HOSP`, `PIPE_ER` | **Never** use real-sounding hospital or vendor names. Invent obviously fictional ones (the research's own legal section says the same). |
+
+Research claims about market stats, view counts, conversion rates, etc. are **unverified third-party figures**.
+Do not copy them into the README or the game.
+
+---
+
+## 2. Decisions already made (change only with user approval)
+
+### 2.1 Research adopted into v1.0 (it fits inside `SPEC.md`)
+
+| Area | What to take | Where in research |
+|---|---|---|
+| Workstation layout | CSS grid: 44px top telemetry bar, 3 columns (queue / X-Ray + action deck / floor monitor + vendor chat), 28px hotkey strip; shell max-width 1920px | `hl7-game-design-and-launch.md` §1 "Responsive Single-Screen Workstation Grid" |
+| Colour tokens | Obsidian surfaces (`#0B1117`, `#111A23`, `#0D151D`), payload `#E6F1F5`, AA `#2EE59D`, AE `#FFB648`, harm/quarantine `#FF6B84` / `#B81D38`, delimiters `#38D9F5`, MLLP bytes `#D49EFF`, escapes `#F7E36D`. Every colour also gets a glyph/label (never colour alone) | same doc §1 "CRT / Hospital Telemetry Color System" |
+| Keyboard map | `A` accept, `E` reject, `Q` quarantine, `S` sanitizer, `X` raw/hex, `J`/`K` or ↑/↓ queue, `R` rules drawer, `V` vendor chat, `Space` pause, `M` mute | same doc §1 "Keyboard-First Shortcuts" |
+| Keyboard guards | Ignore shortcuts when focus is in `input`/`textarea`/`select`/contentEditable; capture-phase listener; `preventDefault` on `/`, `'`, `Space`, arrows outside editable fields | same section |
+| Onboarding | No modals, no title screen: message #1 is already on screen with the AA stamp pulsing ("STAMP [A] TO CLOCK IN"); top-bar buttons jump straight to Daily and Sandbox | same doc §1 "Zero-Friction First 30 Seconds" |
+| Hospital Floor | Canvas 2D at fixed 160×104 logical px, integer CSS upscaling (`image-rendering: pixelated`), sprites as palette strings (zero image files), HTML room labels, `aria-live="polite"` mirror, shake disabled under `prefers-reduced-motion` | same doc §2 |
+| Audio | Web Audio only, 0 audio files. Master bus → compressor; unlock on first gesture; clickless mute ramp. Recipes: AA stamp thud, AE lever clack, quarantine chute, sanitizer tick, pager beep, queue alarm (IEC-style 3/5 pulse), optional server-room hum | same doc §3 (includes a ready `createAudioEngine` snippet) |
+| Legal notice | Footer + README: "HL7® is a registered trademark of Health Level Seven International. Pipe ER is not affiliated with or endorsed by HL7." (if FHIR is ever mentioned, use the research's FHIR wording) | `hl7-browser-game-portfolio-blueprint.md` "HL7 Trademark…" |
+| README shape | Play link first, then Sandbox callout, architecture diagram (neutral-theme Mermaid or light/dark SVG pair), key trade-offs with **measured** numbers, 3-command local build | `hl7-game-design-and-launch.md` §5 |
+
+### 2.2 Not in v1.0 → see Backlog (§6)
+
+FHIR bridge, ADT^A40 merges, DST offsets, AR/dead-letter semantics, 6-block pipeline, `#puzzle=` share URLs,
+PHI scrubber, Endless mode, emoji share grid, mobile layout, Playwright E2E, community scenario packs, itch.io mirror.
+
+### 2.3 Dependency allow-list
+
+- `crates/hl7-core`: **no runtime deps** (optional `serde` behind the `serde` feature only). No `regex`, no `rand`.
+  Dev-dependencies: none needed (use `SplitMix64` for randomized tests).
+- `crates/hl7-wasm`: `hl7-core` (with `serde` feature), `wasm-bindgen` (exact `=` pin), `serde`, `serde-wasm-bindgen`.
+  Nothing else without asking (no `serde_json`, `tsify`, `console_error_panic_hook`, `web-sys`).
+- `web/`: `react`, `react-dom`, `vite`, `@vitejs/plugin-react`, `typescript`, `@types/react`, `@types/react-dom`.
+  Optional dev: `vitest`. **No** UI kits, CSS frameworks, state libraries, PixiJS/Phaser, or audio/image assets.
+
+---
+
+## 3. Current state (verified 2026-12-12)
+
+- Git: one commit (`4af6dc3` starter pack). `Cargo.toml`, `crates/`, `docs/research/` are **untracked**. No remote.
+- Toolchain on this machine: Rust/cargo 1.99, `wasm32-unknown-unknown` target installed, `wasm-opt` installed,
+  node 26, pnpm 10. **`wasm-bindgen-cli` is NOT installed** (install it in M2.2 at the exact lockfile version).
+- ~~Workspace did not load~~ — fixed in M1.1 (`crates/hl7-wasm` stub exists).
+- `crates/hl7-core/src` already has: `parser.rs` (MLLP + dynamic delimiters + tokens + diagnostics),
+  `dictionary.rs` (X-Ray labels), `rules.rs` (all 5 `PipelineRule`s + `sanitize_span`), `ack.rs` (AA/AE/AR + `build_ack`),
+  `codes.rs` (diagnostic codes, `is_unrepairable`), `prng.rs` (SplitMix64, `fnv1a64`, `daily_seed`),
+  `generator.rs` (6 `BugKind`s, buggy + canonical pairs), `fixtures.rs` (fixtures 1A–5A as data), `types.rs`.
+- In a scratch copy **with the `shift` module removed**, `cargo test` passes (18 unit tests) and
+  `cargo clippy --all-targets -- -D warnings` is clean.
+- **Done (M1):** `src/shift.rs` exists and `lib.rs` re-exports
+  `shift_catalog, shift_info, ActionResult, ChatMessage, FloorEvent, FloorEventKind, Outcome, QueueItem,
+  ShiftAction, ShiftEngine, ShiftInfo, ShiftStatus, TickSnapshot` — implement exactly these names.
+- Missing: golden fixture tests, headless shift tests, `hl7-wasm`, `web/`, CI, README, LICENSE.
+
+---
+
+## 4. Milestones (v1.0)
+
+Difficulty: ★ easy · ★★ moderate · ★★★ hard (take extra care; consider a stronger model or a second review).
+
+### M1 — Finish the pure Rust core (Gate 1)
+
+- [x] **M1.1 ★ Make the workspace load.**
+  Create `crates/hl7-wasm/Cargo.toml` (`crate-type = ["cdylib", "rlib"]`, workspace package fields,
+  dependency `hl7-core = { path = "../hl7-core" }`) and a near-empty `src/lib.rs` (doc comment only).
+  No `wasm-bindgen` yet — that arrives in M2.1.
+  Temporarily add `crates/hl7-core/src/shift.rs` containing only the doc comment and *stub* types so `lib.rs` compiles,
+  **or** comment out the `shift` lines in `lib.rs` until M1.3 (note which in the Progress Log).
+  *Done when:* `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings` pass at the repo root.
+
+- [x] **M1.2 ★★ Golden fixture tests** → `crates/hl7-core/tests/golden_fixtures.rs`, one `#[test]` per fixture,
+  using `hl7_core::fixtures::get("1A")` etc. Assert on raw byte slices (`&wire[start..end]`), not only on display strings.
+  - 1A: `mllp_valid`, no diagnostics, `build_ack(.., AA, ..)` contains the line `MSA|AA|MSG1001`.
+  - 1B: `MISSING_PATIENT_ID` on segment `PID`, field 3; AE ack contains `MSA|AE|MSG1002|MISSING PID-3`.
+  - 1C: `MLLP_UNTERMINATED`; `mllp_valid == false`.
+  - 2A: exactly one `UNESCAPED_FIELD_SEP`, span length 1, byte is `|`, located inside OBX-5;
+    `apply_rule(EscapeFreeTextField{OBX,5})` **and** `sanitize_span` over that byte both equal the fixture's repaired payload (framed).
+  - 3A: use the **single-`&`** variant (FIXTURES.md warns the first code block has a typo). `delimiters.field == b'#'`;
+    payload starts with bytes `4D 53 48 23 5E 7E 5C 26 23`; MSH-1 token is `#`, MSH-2 is `^~\&`, MSH-3 is `LAB_LEGACY`
+    (the off-by-one trap); PID-3 raw = `MRN-77310^^^HOSP^MR`; OBX-5 = `O-`; `NON_STANDARD_DELIMITER` present;
+    after `NormalizeMshDelimiters` the message parses with standard delimiters and the same field values.
+  - 4A: `INVALID_ASCII_BYTE` whose `byte_start` is the exact offset of `0x92`; after `TranscodeWin1252ToAscii` that byte is `0x27` and the message is clean.
+  - 5A: `SCHEMA_DRIFT_EXTRA_SEP` on `PV1` field 3 and an `Info` `PROPRIETARY_Z_SEGMENT` on `ZPD`;
+    after `TrimExtraSeparator{PV1, after_field: 2}` PV1 reads `PV1|1|E|ICU^01^A` and no Error/Warning remains.
+  - Plus an explicit MSH off-by-one test for the standard set (MSH-1 = `|`, MSH-2 = `^~\&`, MSH-3 = sending app, PID-1 = first field after `PID|`).
+  *Done when:* all pass; if an assertion fails because the **parser** is wrong, fix the parser, not the fixture.
+
+- [x] **M1.3 ★★★ `ShiftEngine`** in `crates/hl7-core/src/shift.rs`. Split into sub-steps, test each before the next.
+  Keep everything deterministic: no clocks, no `HashMap` iteration order in outputs (use `Vec`/`BTreeMap`).
+
+  - [x] **M1.3a Types + catalog + spawning.**
+    `ShiftInfo { id, name, scenario, message_count, spawn_interval_ms, sla_ms, buffer_cap, harm_limit, bugs: Vec<BugKind>, bug_ratio_pct, unlocked_tools, rule_slots, tech_debt_enabled }`.
+    `shift_catalog() -> Vec<ShiftInfo>` (ids 1–5), `shift_info(id) -> Option<ShiftInfo>`.
+    `ShiftEngine::new(shift_id: u8, seed: u64)` and `ShiftEngine::daily(date: &str)` (uses `daily_seed`).
+    Messages come from `generator::generate`; **each campaign shift must include its FIXTURES.md fixture(s)** as early
+    messages (use `Fixture::to_generated()`), so the shipped game matches the golden tests.
+    Starting tunables (keep them in one `const` table so they are easy to tune):
+
+    | Shift | Msgs | Spawn every | SLA | Buffer cap | Harm limit | Bug kinds | Tools unlocked |
+    |---|---|---|---|---|---|---|---|
+    | 1 | 8 | 6.0 s | 20 s | 8 | 3 | MissingPatientId, MllpUnterminated | AA, AE, Quarantine, X-Ray |
+    | 2 | 10 | 5.0 s | 18 s | 8 | 3 | + UnescapedObx5 | + Sanitizer Brush |
+    | 3 | 12 | 4.5 s | 16 s | 9 | 3 | + CustomDelimiter | + Normalize (manual `ApplyPatch`) |
+    | 4 | 30 | 1.5 s | 12 s | 12 | 3 | layered 2+3 + Win1252Bytes | + Pipeline Builder (4 slots), Tech Debt |
+    | 5 | 20 | 3.0 s | 15 s | 10 | 3 | SchemaDrift (+ ZPD), mixed earlier bugs | + Vendor Chat receipt |
+    | Daily | 20 | 3.0 s | 15 s | 10 | 3 | 2–3 kinds drawn by PRNG | all tools |
+
+  - [x] **M1.3b `dispatch(ShiftAction) -> ActionResult` + scoring.** Implement every `ShiftAction` variant from `SPEC.md` §3.
+    `ActionResult` carries `ok`, the ACK wire string (via `build_ack`), the `Outcome`, `FloorEvent`s, and a short message.
+    Scoring oracle (per resolved message, judged on the message's **current** bytes):
+    - AA on a clean message → `Delivered` (+score).
+    - AA on a dirty message → `Harm(kind)` (+1 harm, floor event matching the bug; e.g. phantom patient, wrong chart).
+    - AE/Quarantine on a poison pill (`canonical == None`) → `Caught` (+score).
+    - AE/Quarantine on a repairable message → `Bounced` (no harm, small penalty).
+    - AE/Quarantine on a clean message → `FalseReject` (penalty).
+    - Actions using a tool the shift has not unlocked → `ok = false`, no state change.
+    Also add `ShiftEngine::message(msg_id) -> Option<ParsedMessage>` so the UI fetches tokens **once per selection**
+    instead of receiving them on every tick (coarse-grained boundary, AGENTS rule 2).
+
+  - [x] **M1.3c `tick(dt_ms) -> TickSnapshot` + timers.** Snapshot = shift clock, status, queue (`QueueItem`s **without**
+    tokens: id, control id, type, sender, age, SLA, retries, severity badge), score, harm, tech debt, P99 latency, new
+    floor events, new chat messages. SLA timeout → **retry storm**: the sender re-sends the same control id (retries+1, plus
+    one extra duplicate per retry). Queue depth > `buffer_cap` → `Lost(BufferOverflow)`; harm ≥ `harm_limit` → `Lost(Harm)`;
+    all messages spawned and resolved → `Won`. `Paused` stops the clock.
+
+  - [x] **M1.3d Pipeline + Tech Debt.** `SetPipelineRules` is only accepted while `Paused` or before the first tick
+    (0 tech debt); max `rule_slots` rules. `ApplyPatch` while running applies one rule to one message and, when
+    `tech_debt_enabled`, adds +15 tech debt. On arrival, each message runs through the pipeline: transforms in order, then
+    `RouteOrQuarantine` rules; routed messages are scored by the same oracle. Simulated latency per auto-processed
+    message = 3 ms per rule + tech_debt / 5 ms; P99 is computed over the shift. Tech debt ≥ 60 adds parser "stutter"
+    (e.g. +1 s on every message's age) — keep the formula in one place.
+
+  - [x] **M1.3e Vendor chat + floor events (Shift 5).** Scripted `ChatMessage`s at fixed times (vendor denies any change).
+    `TrimExtraSeparator` stays locked until a `SendVendorReceipt` whose byte span overlaps a `SCHEMA_DRIFT_EXTRA_SEP`
+    diagnostic; then the vendor concedes and the rule unlocks. Until then, emit a "beds locked" floor event on each drift
+    message. Wrong receipts get a snarky reply and no unlock. `FloorEventKind` covers at least: patient admitted, phantom
+    patient, wrong chart, lab batch dropped, beds locked, CMO stress, retry storm.
+
+  - [x] **M1.3f Daily mode + summary.** `ShiftEngine::daily("YYYY-MM-DD")` draws 2–3 bug kinds and a mix from the seed;
+    invalid dates are rejected. `summary() -> String` returns the SPEC share line, e.g.
+    `Pipe ER 2026-12-12 | 0 Harm | 18ms P99 | 3 Rules` (build it in Rust so it is identical everywhere).
+
+- [x] **M1.4 ★★ Headless simulation tests** → `crates/hl7-core/tests/headless_shifts.rs`.
+  - **Oracle bot**: ticks every 100 ms and takes at most one action every 800 ms (human pace). Uses only tools the shift
+    unlocks: AA clean, sanitize/normalize then AA repairable, quarantine poison; Shift 4 sets rules while paused;
+    Shift 5 sends the correct receipt, then sets rules. Must **win** Shifts 1–5 and **25 daily seeds**
+    (e.g. 25 consecutive dates from 2026-01-01).
+  - **Rubber-stamp bot** (AA everything): must **lose** every campaign shift (proves the game has stakes).
+  - **Idle bot** (does nothing): must lose by buffer overflow (proves retry storms work).
+  - **Determinism**: same shift + seed twice → identical `fnv1a64` hash of all snapshots/results; different seed → different.
+  *Done when:* all pass in < 10 s total under `cargo test`.
+
+- [x] **M1.5 ★ Seeded robustness tests** → `crates/hl7-core/tests/robustness.rs` (no new deps; loop with `SplitMix64`).
+  For ~2,000 random inputs (random bytes, and fixtures with random byte flips/insertions/truncations):
+  `parse` never panics; every token/diagnostic span is within bounds and `start <= end`; `token_at` agrees with a brute-force
+  scan; `EscapeFreeTextField` and `TranscodeWin1252ToAscii` are idempotent (`f(f(x)) == f(x)`); normalizing a custom-delimiter
+  message then parsing yields standard delimiters and unchanged decoded field values.
+
+- [x] **Gate 1 (passed, awaiting user review)** — run and paste results into the Progress Log, then **pause for user review**:
+  `cargo test --workspace` · `cargo clippy --workspace --all-targets -- -D warnings`.
+
+### M2 — WASM bridge + playable vertical slice: Shifts 1–2 + Sandbox (Gate 2)
+
+- [ ] **M2.1 ★★ `crates/hl7-wasm` bridge.** Exports per `SPEC.md` §3: `inspect_hl7(bytes: &[u8]) -> JsValue`,
+  `daily_seed(date: &str)`, `shift_catalog()`, and a `#[wasm_bindgen] struct WasmShift` wrapping `ShiftEngine` with
+  `new(shift_id, seed: u64)` (JS `BigInt`), `daily(date)`, `tick(dt_ms)`, `dispatch(action: JsValue)`, `message(msg_id)`,
+  `summary()`. Serialize with `serde-wasm-bindgen`. Pin `wasm-bindgen = "=0.2.x"` (exact). Errors become `Err(JsValue)` — never panic.
+  Hand-write matching TS types in `web/src/engine/types.ts`; serde enums with `#[serde(tag = "type")]` map to TS discriminated unions.
+
+- [ ] **M2.2 ★ WASM build script** → `scripts/build-wasm.sh` (bash, `set -euo pipefail`):
+  read the `wasm-bindgen` version from `Cargo.lock`; fail with a clear message if `wasm-bindgen --version` differs
+  (install with `cargo install wasm-bindgen-cli --version <v> --locked`);
+  `cargo build -p hl7-wasm --target wasm32-unknown-unknown --release`;
+  `wasm-bindgen --target web --out-dir web/src/wasm target/wasm32-unknown-unknown/release/hl7_wasm.wasm`;
+  `wasm-opt -Oz` in place on `web/src/wasm/hl7_wasm_bg.wasm`; print raw and `gzip -9` sizes; exit non-zero if gz > 81,920 bytes.
+
+- [ ] **M2.3 ★ Scaffold `web/`** with pnpm + Vite React-TS template. `tsconfig` strict. Scripts: `dev`, `build`,
+  `typecheck` (`tsc --noEmit`), `wasm` (runs `../scripts/build-wasm.sh`). `vite.config.ts`:
+  `base: process.env.GITHUB_ACTIONS ? '/pipe-er/' : '/'`. Load WASM once with the generated `init()`
+  (it handles `instantiateStreaming` and the MIME fallback). `web/src/wasm/` and `web/dist/` stay gitignored.
+
+- [ ] **M2.4 ★★ Workstation shell + design tokens.** `web/src/styles/tokens.css` (colours from §2.1), CSS grid layout from §2.1,
+  footer with the HL7® notice, viewport notice below 1024px (non-blocking banner). No title screen.
+
+- [ ] **M2.5 ★★ Engine loop hook** `web/src/engine/useShift.ts`: call `tick` on a **fixed 100 ms interval**
+  (`setInterval`), never inside `requestAnimationFrame` and never on hover (AGENTS rule 2). Animate SLA bars between ticks in
+  TS/CSS from the last snapshot. Pause on `Space` and when the tab is hidden.
+
+- [ ] **M2.6 ★ `QueueFeed.tsx`** — message cards with type badge, sender, SLA bar, retry count, severity glyph; `J`/`K` select.
+
+- [ ] **M2.7 ★★★ `XRayInspector.tsx`** — after selection, call `message(id)` once; render bytes as segment rows with token
+  spans; build a `Int32Array` byte→narrowest-token index **once per parse** so hover lookup is O(1) and pure TS;
+  ribbon shows `PID-5: Patient Name -> ELENA VANCE` style labels; `X` toggles raw/hex; MLLP bytes as `[0B] [1C] [0D]` pills;
+  diagnostics underline their spans with glyph + colour.
+
+- [ ] **M2.8 ★★ `ActionDeck.tsx` + global keyboard** — AA stamp, AE lever, Quarantine chute, Sanitizer toggle; the keyboard
+  guards from §2.1. Show the returned ACK string (e.g. `MSA|AA|MSG1001`) after each action.
+
+- [ ] **M2.9 ★★ Sanitizer Brush** — with `S` active, clicking a stray separator inside a flagged span dispatches `SanitizeSpan`;
+  re-fetch `message(id)` and show the columns snapping back.
+
+- [ ] **M2.10 ★★ `SandboxMode.tsx`** — top-bar toggle; textarea paste; convert text to bytes (`\n`/`\r\n` → `\r`, optional
+  "wrap in MLLP" checkbox, accept `<0x0B>`-style escapes); call `inspect_hl7` debounced on input (≈150 ms); reuse the X-Ray view.
+  Banner verbatim: *"100% client-side Rust/WASM — zero data leaves your browser. Do not paste real PHI."*
+
+- [ ] **M2.11 ★ Shift select + end-of-shift screen** for Shifts 1–2 (score, harm, outcome list, retry).
+
+- [ ] **Gate 2** — `cargo test --workspace` · clippy · `scripts/build-wasm.sh` (log gz size) ·
+  `pnpm --dir web typecheck && pnpm --dir web build` · manual smoke in `pnpm --dir web dev` (play Shift 1 to a win and a loss;
+  paste fixture 3A into Sandbox). **Pause for user review.**
+
+### M3 — Full campaign, Hospital Floor, audio, Daily mode, CI (Gate 3)
+
+- [ ] **M3.1 ★★ Shift 3 UI** — delimiter visualizer (show the 5 declared delimiters from MSH-1/MSH-2, highlight custom ones) + Normalize button (`ApplyPatch`).
+- [ ] **M3.2 ★★★ `PipelineBuilder.tsx` (Shift 4+)** — 4 slots, the 5 rule kinds as blocks with their parameters, `R` toggles drawer;
+  editing allowed only while paused (else offer a "quick patch" that costs +15 tech debt); Tech Debt meter + P99 readout in top bar.
+- [ ] **M3.3 ★★ `VendorChat.tsx` (Shift 5)** — pager drawer, `V` to open; select a byte range in raw/hex view and "Send Receipt"
+  (`SendVendorReceipt`); show vendor replies.
+- [ ] **M3.4 ★★★ `HospitalFloor.tsx`** — Canvas 2D per §2.1 (160×104, integer scale, palette-string sprites, offscreen pre-baked
+  floorplan, `Math.round` coordinates). Animate `FloorEvent`s purely in TS `requestAnimationFrame` (no WASM calls per frame).
+  Rooms: ER, Lab, Wards/ICU, CMO office. `aria-live` text mirror. Reduced-motion: no shake.
+- [ ] **M3.5 ★★ Procedural audio** → `web/src/audio/engine.ts` + `cues.ts`, following the research recipes (§2.1). Unlock on first
+  gesture; `M` + top-bar mute (persist in `localStorage` inside try/catch); resume on `suspended`/`interrupted`.
+- [ ] **M3.6 ★★ Daily Seeded Shift** — date from the **local** calendar (`YYYY-MM-DD`), `WasmShift.daily(date)`, end card with
+  `summary()` and a "Copy" button (Clipboard API with a `<textarea>` fallback). Link format `…/#daily=YYYY-MM-DD` optional.
+- [ ] **M3.7 ★★ `.github/workflows/deploy.yml`** — on push to `main` + PRs: checkout; Rust stable + `wasm32-unknown-unknown`;
+  `Swatinem/rust-cache`; `cargo test --workspace`; clippy; install `wasm-bindgen-cli` at the lockfile version (cache it) and a
+  pinned binaryen release for `wasm-opt`; `scripts/build-wasm.sh` (size gate); `pnpm/action-setup` + `actions/setup-node`
+  (`cache: pnpm`); `pnpm install --frozen-lockfile`; typecheck; build; on `main` only: `actions/upload-pages-artifact`
+  (`web/dist`) + `actions/deploy-pages` (permissions `pages: write`, `id-token: write`). Write the gz size to the job summary.
+  Pin every action to a released major version. *Needs the user to create the GitHub repo and enable Pages (Settings → Pages → GitHub Actions).*
+- [ ] **M3.8 ★ `README.md` + `LICENSE`** — README per §2.1 shape, HL7® notice, synthetic-data statement, measured wasm size,
+  local build commands. **Ask the user** which licence: MIT only (current `Cargo.toml`) or the research's split
+  (MIT code + CC BY-NC-SA 4.0 for scenarios/text). Default to MIT if no answer.
+- [ ] **Gate 3** — all Gate 2 commands + CI green on a PR + deployed page loads under `/pipe-er/`. **Pause for user review.**
+
+### M4 — Launch readiness (v1.0 release)
+
+- [ ] **M4.1 ★ QA matrix** (`docs/QA.md` checklist): viewports 1280×720, 1440×900, 1920×1080, 2560×1440, and < 1024 notice;
+  Chrome, Firefox, Safari; `/` does not open Firefox Quick Find; `Space` does not scroll; typing in Sandbox/Rule Builder never
+  triggers shortcuts; audio unlock + tab-switch recovery; mute is clickless; reduced-motion; focus rings visible; colour-blind
+  check (every state has a glyph); daily seed identical across two machines on the same local date.
+- [ ] **M4.2 ★ ADRs** in `docs/adr/` (short, one page each): Rust/WASM core vs TS engine; Canvas 2D vs PixiJS;
+  SplitMix64 + local-date seeding; coarse-grained WASM boundary; procedural audio vs audio files.
+- [ ] **M4.3 ★ README media + metrics** — measured gz wasm size, JS bundle size, test counts; a short hero clip/GIF
+  (< 3 MB, or link an uploaded video) recorded by the user.
+- [ ] **M4.4 (human) Launch** — user-only. Staggered posts per `docs/research/hl7-game-design-and-launch.md` §5
+  (Show HN, r/healthIT, r/rust, LinkedIn, deep-dive article). Agents may *draft* text on request but never post.
+
+---
+
+## 5. Verification gate (from `AGENTS.md`, run before every milestone handoff)
+
+```bash
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+scripts/build-wasm.sh            # logs gz size, fails if > 81,920 bytes   (from M2)
+pnpm --dir web typecheck && pnpm --dir web build                           # (from M2)
+```
+
+Known traps:
+- **MSH off-by-one:** MSH-1 is the separator byte itself, MSH-2 the encoding characters; every other segment counts from the first separator.
+- **Fixture 3A typo:** use the single-`&` variant.
+- **`u64` seeds** cross into JS as `BigInt`.
+- **Never call WASM per animation frame or on hover.** Tick at 100 ms; hover uses the TS byte→token index.
+- **`panic = "abort"`** in release: any panic kills the page — return `Result`/defaults instead.
+
+---
+
+## 6. Backlog (post-v1.0 — needs user approval before starting)
+
+Each item names its research source so a future agent can read just that section.
+
+| ID | Item | Notes | Source |
+|---|---|---|---|
+| BL-1 | AR vs AE semantics + dead-letter queue | AE → sender retries; AR + DLQ stops a retry storm; duplicate MSH-10 → AA. Core already has `AckCode::AR`. | triage spec §1 (M12), Shift 2 |
+| BL-2 | More bug kinds (M01–M12 taxonomy) | New: welded MLLP frames, raw CR in free text, OBR schema drift, explicit `""` null, missing assigning authority / ADT^A40, DST timestamp ambiguity, duplicate retries. Map existing `BugKind`s first. Add golden fixtures to `docs/FIXTURES.md` for each — **rename hospitals/vendors to fictional names**. | triage spec §1–§2 |
+| BL-3 | 6-block pipeline (B1–B6) + per-block quick patches + refactor window + audit grade | Would replace the 5-rule rail; needs a SPEC revision. | triage spec §3 |
+| BL-4 | Procedural daily grammar | 3 departments, 4 traffic curves, one bug per layer, exclusion pairs, full-year solvability test — implement in Rust with SplitMix64, not cyrb128/sfc32. | triage spec §5 |
+| BL-5 | Endless mode + Pareto metrics | Waves, escalation modifiers, waves/clean/tech-debt/blocks axes. | triage spec §5 |
+| BL-6 | Emoji share card + plain-text variant | Lines 20–28 chars; legend shown in UI only. | launch doc §4 |
+| BL-7 | `#puzzle=v1.` shareable custom shifts | URL fragment only; `CompressionStream('deflate-raw')` + base64url; composer with length meter. | launch doc §4 |
+| BL-8 | PHI scrubber (Rust) | Pseudonymize PID-3/5/7/11/13/19; on by default before any share; also a Sandbox button. Prerequisite for BL-7. | launch doc §4, triage spec §4 |
+| BL-9 | Richer X-Ray dictionary | MRG, ERR, more PV1/OBR/ORC fields. Write labels in your own words — do not copy HL7 spec tables (HL7 IP policy). | triage spec §4 |
+| BL-10 | Narrow-viewport preview (< 900px) | Daily message #1 as a tap demo + "copy link for desktop". Conflicts with SPEC out-of-scope; v1.x only. | launch doc §1 |
+| BL-11 | Playwright E2E smoke in CI + Vitest for TS-only logic | Boot, audio unlock, finish Shift 1. Cache browsers. | blueprint "CI/CD" |
+| BL-12 | Community scenario packs | Declarative JSON/TOML scenarios validated by a CI test that proves a winning route exists. | blueprint "Phase 2" |
+| BL-13 | itch.io mirror of `web/dist` | Human task. | blueprint "Launch" |
+| BL-14 | v2 → FHIR R4 bridge | Explicitly out of scope in SPEC v1.0. | blueprint "Core Gameplay Loop" |
+
+---
+
+## 7. Progress Log
+
+Append newest at the bottom. Format: `YYYY-MM-DD · task · result · commands · notes`.
+
+- 2026-12-12 · planning · Roadmap written from SPEC/AGENTS/FIXTURES + `docs/research/`. Core verified: 18 unit tests +
+  clippy clean in a scratch copy without `shift.rs`; workspace currently fails to load (missing `crates/hl7-wasm`). Next: M1.1.
+- 2026-12-12 · M1.1–M1.5 + Gate 1 · done · `cargo test --workspace` (25 unit + 9 golden + 14 headless + 4 robustness, all pass,
+  ~0.3 s) · `cargo clippy --workspace --all-targets -- -D warnings` clean (also with `-p hl7-core --features serde`).
+  Awaiting user review before M2. Notes for the next agent:
+  - `hl7-wasm` is still a doc-comment-only crate (no wasm-bindgen yet; M2.1).
+  - Engine API beyond the roadmap text: `ShiftEngine::new(id, seed)` and `::daily(date)` return `Result<_, &'static str>`;
+    `pause()` / `resume()` / `snapshot()` / `info()` / `status()` / `records()` / `chat_log()` / `p99_ms()` / `summary()` /
+    `message(id)`. New public types `Tool`, `ResolvedRecord`. `ActionResult` also has `chat`, `score_delta`, `tech_debt`.
+    Boundary types use `u32` for ms (no `u64` → BigInt except the shift seed). `ShiftStatus` is flat:
+    `Running | Paused | Won | LostBufferOverflow | LostHarm`.
+  - `ShiftInfo` gained `vendor_gate`. Daily (`id = 0`) unlocks all tools but has no vendor gate, so Trim is usable at once.
+  - Design choices: acking a message removes all queued retry copies of it (a storm clears when you ACK); only primary
+    messages time out; `SanitizeSpan` works only on a flagged `UNESCAPED_FIELD_SEP` span (so it can't bypass the Shift 5 boss);
+    `ApplyPatch` in Shift 3 is limited to `NormalizeMshDelimiters` (other rules need the Pipeline tool, Shift 4+);
+    `SetPipelineRules` re-runs the backlog through the new pipeline. Shift 4 gives 4 slots, so the oracle bot uses
+    Normalize + Escape + Transcode + Route(Clean→Accept) and quarantines poison by hand.
+  - Tunables are in the `SPECS` table + consts at the top of `shift.rs`. Oracle bot wins shifts 1–5 (10 seeds each) and 25 daily
+    dates with 0 harm; rubber-stamp loses all; idle loses by buffer overflow. No tuning was needed yet — playtest feel is untested.
+  - The `docs/FIXTURES.md` typo in Fixture 3A was handled by using the single-`&` variant, as planned.

@@ -5,6 +5,7 @@
 - **Core engine:** Pure Rust (`crates/hl7-core`) compiled to WebAssembly (`crates/hl7-wasm`).
 - **Frontend:** React + TypeScript + Vite (`web/`) using `pnpm`.
 - **Hosting:** Static GitHub Pages (zero backend, zero COOP/COEP headers, zero server telemetry).
+- **Remaining work:** `docs/ROADMAP.md` — task queue, decisions, and progress log. Read it after `SPEC.md` and `docs/FIXTURES.md`, pick the first unchecked task, and log what you did. `docs/research/` is background only, not a spec.
 
 ## Non-Negotiable Architecture Rules
 1. **Strict Rust/UI Separation:** `crates/hl7-core` MUST have zero `wasm-bindgen`, `web-sys`, or DOM dependencies. It must compile and pass all tests natively via `cargo test`.
