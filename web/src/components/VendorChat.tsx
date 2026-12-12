@@ -1,0 +1,61 @@
+import { useEffect, useRef } from 'react'
+import type { ChatMessage } from '../engine/types'
+
+interface Props {
+  chat: ChatMessage[]
+  /** Byte range highlighted in the raw/hex view, or null. */
+  range: [number, number] | null
+  hasSelection: boolean
+  onSendReceipt: () => void
+  /** Closed by default so it never steals the screen; `V` toggles. */
+  open: boolean
+  onToggle: () => void
+}
+
+function fmt(ms: number): string {
+  const s = Math.floor(ms / 1000)
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+}
+
+/** Vendor / CMO pager. "Send Receipt" submits the highlighted bytes as proof. */
+export function VendorChat({ chat, range, hasSelection, onSendReceipt, open, onToggle }: Props) {
+  const endRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: 'end' })
+  }, [chat.length, open])
+
+  return (
+    <section className="panel" aria-label="Vendor pager">
+      <div className="xray-head">
+        <h2>Pager {chat.length > 0 && `· ${chat.length}`}</h2>
+        <button className="btn" onClick={onToggle} aria-expanded={open}>
+          {open ? 'Hide' : 'Open'} <kbd>V</kbd>
+        </button>
+      </div>
+      {open && (
+        <>
+          <div className="chat" aria-live="polite">
+            {chat.length === 0 && <div className="empty">No pages yet.</div>}
+            {chat.map((m, i) => (
+              <div key={i} className={`msg ${m.from === 'VENDOR' ? 'vendor' : 'cmo'}`}>
+                <span className="who">{m.from} · {fmt(m.t_ms)}</span>
+                <div>{m.text}</div>
+              </div>
+            ))}
+            <div ref={endRef} />
+          </div>
+          <div className="receipt">
+            {range ? (
+              <span>Selected bytes {range[0]}–{range[1] - 1} ({range[1] - range[0]} B)</span>
+            ) : (
+              <span className="empty" style={{ padding: 0 }}>Drag across the offending bytes in the X-Ray view, then send the receipt.</span>
+            )}
+            <button className="btn primary" disabled={!range || !hasSelection} onClick={onSendReceipt}>
+              Send receipt
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
