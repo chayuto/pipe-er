@@ -86,7 +86,7 @@ PHI scrubber, Endless mode, emoji share grid, mobile layout, Playwright E2E, com
 - `crates/hl7-wasm`: `hl7-core` (with `serde` feature), `wasm-bindgen` (exact `=` pin), `serde`, `serde-wasm-bindgen`.
   Nothing else without asking (no `serde_json`, `tsify`, `console_error_panic_hook`, `web-sys`).
 - `web/`: `react`, `react-dom`, `vite`, `@vitejs/plugin-react`, `typescript`, `@types/react`, `@types/react-dom`.
-  Optional dev: `vitest`. **No** UI kits, CSS frameworks, state libraries, PixiJS/Phaser, or audio/image assets.
+  Optional dev: `vitest`, `@playwright/test` (headless E2E QA suite in `web/e2e/`). **No** UI kits, CSS frameworks, state libraries, PixiJS/Phaser, or audio/image assets.
 
 ---
 
@@ -294,7 +294,7 @@ Difficulty: ★ easy · ★★ moderate · ★★★ hard (take extra care; cons
 
 ### M4 — Launch readiness (v1.0 release)
 
-- [x] **M4.1 ★ QA matrix** (checklist written in `docs/QA.md`; the boxes still need a human pass) (`docs/QA.md` checklist): viewports 1280×720, 1440×900, 1920×1080, 2560×1440, and < 1024 notice;
+- [x] **M4.1 ★ QA matrix** (headless Chromium E2E suite in `web/e2e/qa.spec.ts` passes all 10 specs; Firefox/Safari/human-ear/two-machine checks remain unchecked in `docs/QA.md`) (`docs/QA.md` checklist): viewports 1280×720, 1440×900, 1920×1080, 2560×1440, and < 1024 notice;
   Chrome, Firefox, Safari; `/` does not open Firefox Quick Find; `Space` does not scroll; typing in Sandbox/Rule Builder never
   triggers shortcuts; audio unlock + tab-switch recovery; mute is clickless; reduced-motion; focus rings visible; colour-blind
   check (every state has a glyph); daily seed identical across two machines on the same local date.
@@ -438,3 +438,23 @@ Append newest at the bottom. Format: `YYYY-MM-DD · task · result · commands �
   clean (JS 86.3 KB gz, CSS 2.8 KB gz). README now links the live game, says "release candidate" and carries a metrics table.
   M3.8 closed on the documented default (MIT). PR #1 CI: `build` pass in 27 s, `deploy` correctly skipped on a PR →
   **Gate 3 passed**; the user asked to loop on through M4 without pausing.
+- 2026-12-13 · Stage 2 (Release-candidate QA, independent review, fixes & Playwright E2E) ·
+  Ran an independent release review across the full codebase + headless Chromium QA against the live site, then added
+  semantic `data-testid` hooks and a 10-spec Playwright E2E suite (`web/e2e/qa.spec.ts`, `pnpm --dir web test:e2e`).
+  - **Defects found & fixed:**
+    1. `<1024px` layout (`web/src/styles/app.css`): `.shell` now uses `44px / auto / 1fr / auto` below `1024px` and `.main`
+       collapses to 1 column (moved `@media (max-width: 1023px)` after `.main` so cascade order applies), fixing `<main>`
+       being crushed to `28px`.
+    2. Footer & topbar clipping (`web/src/styles/app.css`, `Shell.tsx`): `.topbar` wraps cleanly across `1024px–1280px` and
+       `.footer` wraps hotkeys/legal notice so the `HL7®` notice never clips at `1280×720` or `1440×900`.
+    3. `S` hotkey while paused (`web/src/App.tsx`): guarded `s` with `!view.userPaused` and disabled brush overlay while paused.
+    4. Pipeline numeric inputs (`web/src/components/PipelineBuilder.tsx`): `NumInput` preserves blank intermediate edits and
+       clamps on blur instead of snapping `""` back to `1` on Backspace.
+    5. Large Sandbox pastes (`web/src/components/XRayInspector.tsx`): capped interactive DOM byte spans at `32,768` bytes
+       (full payload still parsed in Rust; 1 MB paste renders in ~2.5s without freezing).
+    6. Type mirror (`web/src/engine/types.ts`): added missing `MessageHeader` interface on `ParsedMessage`.
+  - **Verification:** `cargo test --workspace` (56 pass) · `cargo clippy --workspace --all-targets -- -D warnings` clean ·
+    `scripts/build-wasm.sh` **60,115 B gz** (131,634 B raw) · `pnpm --dir web typecheck && build` (JS 87.32 KB gz,
+    CSS 2.83 KB gz) · `pnpm --dir web test:e2e` (**10/10 pass** in 10.3s, 0 console/page errors).
+  - Independent diff review verified fixes and caught 4 test/CSS-edge issues (reduced-motion shift target, `BASE_URL`
+    subpath, 1024–1280 topbar wrap, preview build chaining), all fixed and re-verified.
