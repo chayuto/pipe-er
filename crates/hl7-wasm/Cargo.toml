@@ -10,4 +10,7 @@ rust-version.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-hl7-core = { path = "../hl7-core" }
+hl7-core = { path = "../hl7-core", features = ["serde"] }
+wasm-bindgen = "=0.2.130"
+serde = "1"
+serde-wasm-bindgen = "0.6.5"
