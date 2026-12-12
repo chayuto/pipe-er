@@ -1,0 +1,13 @@
+[package]
+name = "hl7-wasm"
+description = "Pipe ER thin wasm-bindgen facade over hl7-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+hl7-core = { path = "../hl7-core" }

@@ -1,0 +1,16 @@
+[package]
+name = "hl7-core"
+description = "Pipe ER pure-Rust HL7 v2 scanner, rule engine and deterministic shift simulator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+# Optional serde derives, used only by the hl7-wasm bridge. The core scanner
+# itself has zero dependencies.
+serde = ["dep:serde"]
+
+[dependencies]
+serde = { version = "1", default-features = false, features = ["derive", "alloc"], optional = true }
