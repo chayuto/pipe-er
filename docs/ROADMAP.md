@@ -290,7 +290,7 @@ Difficulty: ★ easy · ★★ moderate · ★★★ hard (take extra care; cons
 - [x] **M3.8 ★ `README.md` + `LICENSE`** (README + MIT LICENSE done; no licence answer, so the documented default MIT stands — the user can still switch to the split) — README per §2.1 shape, HL7® notice, synthetic-data statement, measured wasm size,
   local build commands. **Ask the user** which licence: MIT only (current `Cargo.toml`) or the research's split
   (MIT code + CC BY-NC-SA 4.0 for scenarios/text). Default to MIT if no answer.
-- [ ] **Gate 3** — all Gate 2 commands + CI green on a PR + deployed page loads under `/pipe-er/`. **Pause for user review.**
+- [x] **Gate 3 (passed 2026-12-13)** — all Gate 2 commands + CI green on a PR (#1, run 49036182414) + deployed page loads under `/pipe-er/`. User asked to continue straight into M4.
 
 ### M4 — Launch readiness (v1.0 release)
 
@@ -436,4 +436,5 @@ Append newest at the bottom. Format: `YYYY-MM-DD · task · result · commands �
   binaryen `version_123` output is ~4.5 KB larger raw than the local build), HL7® notice present in the bundle.
   Local gate: `cargo test --workspace` 56 pass · clippy clean · `scripts/build-wasm.sh` **60,115 B gz** · typecheck/build
   clean (JS 86.3 KB gz, CSS 2.8 KB gz). README now links the live game, says "release candidate" and carries a metrics table.
-  M3.8 closed on the documented default (MIT). Gate 3's "CI green on a PR" is proved by the PR that carries this entry.
+  M3.8 closed on the documented default (MIT). PR #1 CI: `build` pass in 27 s, `deploy` correctly skipped on a PR →
+  **Gate 3 passed**; the user asked to loop on through M4 without pausing.
