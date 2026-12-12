@@ -2,4 +2,8 @@
 web/node_modules
 web/dist
 web/src/wasm
+web/test-results
+web/playwright-report
+test-results
+playwright-report
 .DS_Store
