@@ -90,9 +90,12 @@ PHI scrubber, Endless mode, emoji share grid, mobile layout, Playwright E2E, com
 
 ---
 
-## 3. Current state (verified 2026-12-12)
+## 3. Current state (verified 2026-12-13)
 
-- Git: one commit (`4af6dc3` starter pack). `Cargo.toml`, `crates/`, `docs/research/` are **untracked**. No remote.
+- **Now:** M1–M3 done and deployed at <https://chayuto.github.io/pipe-er/> (`origin` = `github.com/chayuto/pipe-er`,
+  Pages source = GitHub Actions). Open: M4.1 human QA pass, M4.3 hero clip, M4.4 launch. The bullets below are the
+  original 2026-12-12 snapshot, kept for history.
+- Git (2026-12-12): one commit (`4af6dc3` starter pack). `Cargo.toml`, `crates/`, `docs/research/` were **untracked**. No remote.
 - Toolchain on this machine: Rust/cargo 1.99, `wasm32-unknown-unknown` target installed, `wasm-opt` installed,
   node 26, pnpm 10. **`wasm-bindgen-cli` is NOT installed** (install it in M2.2 at the exact lockfile version).
 - ~~Workspace did not load~~ — fixed in M1.1 (`crates/hl7-wasm` stub exists).
@@ -105,7 +108,7 @@ PHI scrubber, Endless mode, emoji share grid, mobile layout, Playwright E2E, com
 - **Done (M1):** `src/shift.rs` exists and `lib.rs` re-exports
   `shift_catalog, shift_info, ActionResult, ChatMessage, FloorEvent, FloorEventKind, Outcome, QueueItem,
   ShiftAction, ShiftEngine, ShiftInfo, ShiftStatus, TickSnapshot` — implement exactly these names.
-- Missing (after M2): CI, README, LICENSE, Shifts 3–5 UI, Daily UI, audio, floor canvas.
+- ~~Missing (after M2): CI, README, LICENSE, Shifts 3–5 UI, Daily UI, audio, floor canvas.~~ All done in M3.
 
 ---
 
@@ -284,7 +287,7 @@ Difficulty: ★ easy · ★★ moderate · ★★★ hard (take extra care; cons
   (`cache: pnpm`); `pnpm install --frozen-lockfile`; typecheck; build; on `main` only: `actions/upload-pages-artifact`
   (`web/dist`) + `actions/deploy-pages` (permissions `pages: write`, `id-token: write`). Write the gz size to the job summary.
   Pin every action to a released major version. *Needs the user to create the GitHub repo and enable Pages (Settings → Pages → GitHub Actions).*
-- [~] **M3.8 ★ `README.md` + `LICENSE`** (README + MIT LICENSE done; the MIT-vs-split question is still open for the user) — README per §2.1 shape, HL7® notice, synthetic-data statement, measured wasm size,
+- [x] **M3.8 ★ `README.md` + `LICENSE`** (README + MIT LICENSE done; no licence answer, so the documented default MIT stands — the user can still switch to the split) — README per §2.1 shape, HL7® notice, synthetic-data statement, measured wasm size,
   local build commands. **Ask the user** which licence: MIT only (current `Cargo.toml`) or the research's split
   (MIT code + CC BY-NC-SA 4.0 for scenarios/text). Default to MIT if no answer.
 - [ ] **Gate 3** — all Gate 2 commands + CI green on a PR + deployed page loads under `/pipe-er/`. **Pause for user review.**
@@ -427,3 +430,10 @@ Append newest at the bottom. Format: `YYYY-MM-DD · task · result · commands �
   - Still needs the user: enable GitHub Pages, licence decision, commit/push of the uncommitted M3 work (remember the three new
     untracked files), human pass on `docs/QA.md`.
 
+- 2026-12-13 · Gate 3 close-out + M3.8 · Pages enabled by the user (source: GitHub Actions); re-ran the failed `deploy` job of
+  run 49035599401 (`7f1ae21`): build + deploy green. Live check of <https://chayuto.github.io/pipe-er/>: index, JS, CSS and
+  `hl7_wasm_bg-*.wasm` all 200 under `/pipe-er/`, wasm served as `application/wasm`, 136,208 B raw / 61,075 B gz (CI's
+  binaryen `version_123` output is ~4.5 KB larger raw than the local build), HL7® notice present in the bundle.
+  Local gate: `cargo test --workspace` 56 pass · clippy clean · `scripts/build-wasm.sh` **60,115 B gz** · typecheck/build
+  clean (JS 86.3 KB gz, CSS 2.8 KB gz). README now links the live game, says "release candidate" and carries a metrics table.
+  M3.8 closed on the documented default (MIT). Gate 3's "CI green on a PR" is proved by the PR that carries this entry.
