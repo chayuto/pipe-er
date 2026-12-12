@@ -13,11 +13,11 @@ const ROWS: { key: keyof Delimiters; label: string; where: string }[] = [
 export function DelimiterView({ delimiters }: { delimiters: Delimiters }) {
   const printable = (b: number) => (b > 0x20 && b < 0x7f ? String.fromCharCode(b) : `0x${b.toString(16)}`)
   return (
-    <div className="delims" aria-label="Declared delimiters">
+    <div className="delims" data-testid="delimiter-view" aria-label="Declared delimiters">
       {ROWS.map((r) => {
         const odd = delimiters[r.key] !== STANDARD[r.key]
         return (
-          <span key={r.key} className={`dl${odd ? ' odd' : ''}`} title={`${r.label} separator, declared in ${r.where}`}>
+          <span key={r.key} data-testid={`delimiter-${r.key}`} data-odd={odd ? 'true' : 'false'} className={`dl${odd ? ' odd' : ''}`} title={`${r.label} separator, declared in ${r.where}`}>
             <span className="dn">{r.label}</span>
             <code>{printable(delimiters[r.key])}</code>
             {odd && <span aria-label="non-standard"> ▲</span>}

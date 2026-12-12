@@ -306,7 +306,7 @@ function ShiftRun({ spec, mode, nav, hex, onHex, onRetry, onNext }: RunProps) {
       else if (k === 'a' && tools.includes('Accept')) acceptSel()
       else if (k === 'e' && tools.includes('Reject')) rejectSel()
       else if (k === 'q' && tools.includes('Quarantine')) quarantineSel()
-      else if (k === 's' && tools.includes('Sanitizer')) setBrush((b) => !b)
+      else if (k === 's' && !view.userPaused && tools.includes('Sanitizer')) setBrush((b) => !b)
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
@@ -319,21 +319,21 @@ function ShiftRun({ spec, mode, nav, hex, onHex, onRetry, onNext }: RunProps) {
   const stats =
     snap && info ? (
       <>
-        <div className="stat"><span className="k">Shift</span><span className="v">{info.name}</span></div>
-        <div className="stat"><span className="k">Clock</span><span className="v">{fmtClock(snap.clock_ms)}</span></div>
-        <div className="stat" title={`Par ${snap.par_score}`}><span className="k">Score</span><span className="v">{snap.score}</span></div>
-        <div className="stat" title="Harm: bad data accepted"><span className="k">Harm</span><span className={`v pips${snap.harm > 0 ? ' bad' : ''}`}>{harmPips}</span></div>
-        <div className="stat" title="Queue buffer"><span className="k">Buffer</span><span className={`v${bufferWarn ? ' warn' : ''}`}>{snap.queue.length}/{snap.buffer_cap}{bufferWarn ? ' ▲' : ''}</span></div>
+        <div className="stat" data-testid="stat-shift"><span className="k">Shift</span><span className="v">{info.name}</span></div>
+        <div className="stat" data-testid="stat-clock"><span className="k">Clock</span><span className="v">{fmtClock(snap.clock_ms)}</span></div>
+        <div className="stat" data-testid="stat-score" title={`Par ${snap.par_score}`}><span className="k">Score</span><span className="v">{snap.score}</span></div>
+        <div className="stat" data-testid="stat-harm" title="Harm: bad data accepted"><span className="k">Harm</span><span className={`v pips${snap.harm > 0 ? ' bad' : ''}`}>{harmPips}</span></div>
+        <div className="stat" data-testid="stat-buffer" title="Queue buffer"><span className="k">Buffer</span><span className={`v${bufferWarn ? ' warn' : ''}`}>{snap.queue.length}/{snap.buffer_cap}{bufferWarn ? ' ▲' : ''}</span></div>
         {info.tech_debt_enabled && (
-          <div className={`stat debt${debtWarn ? ' warn' : ''}`} title="Tech debt: live patches slow the parser at 60+">
-            <span className="k">Debt</span><span className="v">{snap.tech_debt}{debtWarn ? ' ▲ stutter' : ''}</span>
+          <div className={`stat debt${debtWarn ? ' warn' : ''}`} data-testid="stat-debt" title="Tech debt: live patches slow the parser at 60+">
+            <span className="k">Debt</span><span className="v">{snap.tech_debt}{debtWarn ? <span data-testid="stutter-badge"> ▲ stutter</span> : ''}</span>
           </div>
         )}
-        <div className="stat"><span className="k">P99</span><span className="v">{snap.p99_ms}ms</span></div>
-        <button className="btn" onClick={audio.toggleMute} aria-pressed={audio.muted} aria-label="Mute" title="Mute (M)">
+        <div className="stat" data-testid="stat-p99"><span className="k">P99</span><span className="v">{snap.p99_ms}ms</span></div>
+        <button className="btn" data-testid="btn-mute" onClick={audio.toggleMute} aria-pressed={audio.muted} aria-label="Mute" title="Mute (M)">
           {audio.muted ? '🔇' : '🔊'}
         </button>
-        <button className={`btn${view.userPaused ? ' on' : ''}`} disabled={over} onClick={togglePause}>
+        <button className={`btn${view.userPaused ? ' on' : ''}`} data-testid="btn-pause" disabled={over} onClick={togglePause}>
           {view.userPaused ? '▶ Resume' : '❚❚ Pause'}
         </button>
       </>
@@ -351,10 +351,10 @@ function ShiftRun({ spec, mode, nav, hex, onHex, onRetry, onNext }: RunProps) {
 
       <div className="col center">
         {info && (
-          <div className="empty" style={{ padding: 0 }}>
+          <div className="empty" data-testid="shift-banner" style={{ padding: 0 }}>
             {info.name}: {info.scenario}
             {view.userPaused && (
-              <span className="paused-note">
+              <span className="paused-note" data-testid="paused-note">
                 {hasPipeline && (snap?.clock_ms ?? 0) === 0
                   ? '  — PAUSED: build your pipeline, Deploy it, then press Space to start'
                   : '  — PAUSED: inspect freely, resume (Space) to act'}
@@ -367,7 +367,7 @@ function ShiftRun({ spec, mode, nav, hex, onHex, onRetry, onNext }: RunProps) {
           <XRayInspector
             parsed={parsed}
             hex={hex}
-            brush={brush}
+            brush={brush && !view.userPaused && !over}
             onBrush={onBrush}
             selectable={hasVendor}
             range={range}
@@ -378,7 +378,7 @@ function ShiftRun({ spec, mode, nav, hex, onHex, onRetry, onNext }: RunProps) {
           tools={tools}
           hasSelection={selectedId !== null}
           disabled={over || view.userPaused}
-          brush={brush}
+          brush={brush && !view.userPaused && !over}
           firstAction={firstAction}
           lastAction={view.lastAction}
           onAccept={acceptSel}
@@ -417,7 +417,7 @@ function ShiftRun({ spec, mode, nav, hex, onHex, onRetry, onNext }: RunProps) {
               }}
             />
             </div>
-            {!showRules && <button className="btn" onClick={() => setShowRules(true)}>Show pipeline <kbd>R</kbd></button>}
+            {!showRules && <button className="btn" data-testid="btn-show-pipeline" onClick={() => setShowRules(true)}>Show pipeline <kbd>R</kbd></button>}
           </>
         )}
         {over && snap && info && (

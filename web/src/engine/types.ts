@@ -42,6 +42,18 @@ export interface SegmentInfo {
   label: string
 }
 
+export interface MessageHeader {
+  sending_application: string
+  sending_facility: string
+  receiving_application: string
+  receiving_facility: string
+  timestamp: string
+  message_type: string
+  control_id: string
+  version: string
+  charset: string
+}
+
 export interface ParsedMessage {
   raw_hex: number[]
   mllp_framed: boolean
@@ -51,6 +63,7 @@ export interface ParsedMessage {
   delimiters: Delimiters
   message_type: string
   control_id: string
+  header: MessageHeader
   segments: SegmentInfo[]
   tokens: TokenSpan[]
   diagnostics: Diagnostic[]

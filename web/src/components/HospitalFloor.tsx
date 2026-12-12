@@ -246,9 +246,9 @@ export function HospitalFloor({ events, load }: Props) {
   }, [])
 
   return (
-    <div className="floor" ref={wrapRef}>
+    <div className="floor" ref={wrapRef} data-testid="hospital-floor">
       <div className="floor-stage">
-        <canvas ref={canvasRef} width={W} height={H} style={{ imageRendering: 'pixelated', display: 'block' }} aria-hidden="true" />
+        <canvas ref={canvasRef} data-testid="hospital-canvas" width={W} height={H} style={{ imageRendering: 'pixelated', display: 'block' }} aria-hidden="true" />
         <span className="room-label" style={{ left: '4%', top: '4%' }}>ER</span>
         <span className="room-label" style={{ left: '56%', top: '4%' }}>LAB</span>
         <span className="room-label" style={{ left: '4%', top: '56%' }}>WARDS · ICU</span>

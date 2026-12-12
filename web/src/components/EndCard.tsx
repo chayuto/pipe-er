@@ -26,13 +26,13 @@ export function EndCard({ info, snap, records, summary, nextShiftAvailable, onRe
           ? `Every message was handled, but the score (${snap.score}) missed par (${snap.par_score}). Repairable messages should be fixed, not bounced.`
           : 'All messages handled.'
   return (
-    <div className="overlay" role="dialog" aria-label="End of shift">
-      <h1 className={won ? 'won' : 'lost'}>{won ? '✔ Shift complete' : '✖ Shift failed'}</h1>
+    <div className="overlay" role="dialog" aria-label="End of shift" data-testid="end-card" data-status={snap.status}>
+      <h1 data-testid="end-status" className={won ? 'won' : 'lost'}>{won ? '✔ Shift complete' : '✖ Shift failed'}</h1>
       <div>
         {info.name} · {why}
       </div>
-      <div className="stats" style={{ marginTop: 10, maxWidth: 360 }}>
-        <span>Score / par</span><span>{snap.score} / {snap.par_score}</span>
+      <div className="stats" data-testid="end-stats" style={{ marginTop: 10, maxWidth: 360 }}>
+        <span>Score / par</span><span data-testid="end-score">{snap.score} / {snap.par_score}</span>
         <span>Harm</span><span>{snap.harm}/{snap.harm_limit}</span>
         <span>Delivered</span><span>{snap.delivered}</span>
         <span>Poison caught</span><span>{snap.caught}</span>
@@ -55,14 +55,14 @@ export function EndCard({ info, snap, records, summary, nextShiftAvailable, onRe
       </table>
       {summary && (
         <div className="ack">
-          <b>{summary}</b>{' '}
-          <button className="btn" onClick={() => copyText(summary).then(setCopied)}>Copy</button>
-          {copied !== null && <span role="status"> {copied ? '✔ copied' : '✖ copy failed'}</span>}
+          <b data-testid="end-share-line">{summary}</b>{' '}
+          <button className="btn" data-testid="btn-copy-share" onClick={() => copyText(summary).then(setCopied)}>Copy</button>
+          {copied !== null && <span role="status" data-testid="copy-status"> {copied ? '✔ copied' : '✖ copy failed'}</span>}
         </div>
       )}
       <div className="btns" style={{ marginTop: 10 }}>
-        <button ref={retryRef} className="btn primary" onClick={onRetry}>Retry shift</button>
-        {won && nextShiftAvailable && <button className="btn" onClick={onNext}>Next shift →</button>}
+        <button ref={retryRef} data-testid="btn-retry" className="btn primary" onClick={onRetry}>Retry shift</button>
+        {won && nextShiftAvailable && <button data-testid="btn-next-shift" className="btn" onClick={onNext}>Next shift →</button>}
       </div>
     </div>
   )

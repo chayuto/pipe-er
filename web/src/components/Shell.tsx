@@ -24,7 +24,7 @@ interface Props {
 /** Top bar + three-column grid + footer. Stateless: the run owns all game state. */
 export function Shell({ playable, active, shiftId, onShift, onToggleSandbox, onDaily, stats, children }: Props) {
   return (
-    <div className="shell">
+    <div className="shell" data-testid="shell">
       <header className="topbar">
         <div className="brand">PIPE<span>·</span>ER</div>
         <nav className="shift-tabs" aria-label="Shifts">
@@ -33,6 +33,7 @@ export function Shell({ playable, active, shiftId, onShift, onToggleSandbox, onD
             return (
               <button
                 key={id}
+                data-testid={`shift-tab-${id}`}
                 className={`btn${active === 'shift' && shiftId === id ? ' on' : ''}`}
                 disabled={!ok}
                 aria-pressed={active === 'shift' && shiftId === id}
@@ -43,10 +44,10 @@ export function Shell({ playable, active, shiftId, onShift, onToggleSandbox, onD
               </button>
             )
           })}
-          <button className={`btn${active === 'daily' ? ' on' : ''}`} aria-pressed={active === 'daily'} onClick={onDaily} title="Same shift for everyone today">
+          <button data-testid="tab-daily" className={`btn${active === 'daily' ? ' on' : ''}`} aria-pressed={active === 'daily'} onClick={onDaily} title="Same shift for everyone today">
             Daily
           </button>
-          <button className={`btn${active === 'sandbox' ? ' on' : ''}`} aria-pressed={active === 'sandbox'} onClick={onToggleSandbox}>
+          <button data-testid="tab-sandbox" className={`btn${active === 'sandbox' ? ' on' : ''}`} aria-pressed={active === 'sandbox'} onClick={onToggleSandbox}>
             Sandbox
           </button>
         </nav>
@@ -54,25 +55,27 @@ export function Shell({ playable, active, shiftId, onShift, onToggleSandbox, onD
         {stats}
       </header>
 
-      <div className="viewport-notice" role="note">
+      <div className="viewport-notice" data-testid="viewport-notice" role="note">
         Pipe ER is built for a desktop screen (1024px or wider). Please open it on a bigger display.
       </div>
 
       <main className="main">{children}</main>
 
-      <footer className="footer">
-        <span><kbd>A</kbd> accept</span>
-        <span><kbd>E</kbd> reject</span>
-        <span><kbd>Q</kbd> quarantine</span>
-        <span><kbd>S</kbd> sanitizer</span>
-        <span><kbd>X</kbd> raw/hex</span>
-        <span><kbd>J</kbd>/<kbd>K</kbd> select</span>
-        <span><kbd>Space</kbd> pause</span>
-        <span><kbd>R</kbd> rules</span>
-        <span><kbd>V</kbd> pager</span>
-        <span><kbd>M</kbd> mute</span>
+      <footer className="footer" data-testid="footer">
+        <div className="footer-keys" data-testid="footer-hotkeys">
+          <span><kbd>A</kbd> accept</span>
+          <span><kbd>E</kbd> reject</span>
+          <span><kbd>Q</kbd> quarantine</span>
+          <span><kbd>S</kbd> sanitizer</span>
+          <span><kbd>X</kbd> raw/hex</span>
+          <span><kbd>J</kbd>/<kbd>K</kbd> select</span>
+          <span><kbd>Space</kbd> pause</span>
+          <span><kbd>R</kbd> rules</span>
+          <span><kbd>V</kbd> pager</span>
+          <span><kbd>M</kbd> mute</span>
+        </div>
         <span className="spacer" />
-        <span>
+        <span data-testid="hl7-notice">
           Synthetic data only. HL7® is a registered trademark of Health Level Seven International. Pipe ER is not affiliated with or endorsed by HL7.
         </span>
       </footer>

@@ -12,12 +12,12 @@ interface Props {
 
 export function QueueFeed({ queue, bufferCap, selectedId, inspected, onSelect }: Props) {
   return (
-    <section aria-label="MLLP queue">
+    <section aria-label="MLLP queue" data-testid="queue-feed">
       <h2>
         Queue · port 2575 · {queue.length}/{bufferCap}
       </h2>
       <div className="queue">
-        {queue.length === 0 && <div className="empty">Queue empty. Next message incoming…</div>}
+        {queue.length === 0 && <div className="empty" data-testid="queue-empty">Queue empty. Next message incoming…</div>}
         {queue.map((q) => {
           const pct = Math.min(100, (q.age_ms / q.sla_ms) * 100)
           const left = Math.max(0, Math.ceil((q.sla_ms - q.age_ms) / 1000))
@@ -25,6 +25,9 @@ export function QueueFeed({ queue, bufferCap, selectedId, inspected, onSelect }:
           return (
             <button
               key={q.id}
+              data-testid={`queue-card-${q.id}`}
+              data-msg-id={q.id}
+              data-severity={inspected.has(q.id) ? q.severity : 'uninspected'}
               className={`card${q.id === selectedId ? ' sel' : ''}`}
               onClick={() => onSelect(q.id)}
               aria-pressed={q.id === selectedId}

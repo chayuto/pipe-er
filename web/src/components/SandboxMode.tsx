@@ -53,15 +53,16 @@ export function SandboxMode({ hex, onHex }: Props) {
   }, [text, wrap])
 
   return (
-    <div className="center-sandbox" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div className="center-sandbox" data-testid="sandbox-mode" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div className="sandbox-banner" role="note">
         100% client-side Rust/WASM — zero data leaves your browser. Do not paste real PHI.
       </div>
       <div className="samples">
         <h2 style={{ margin: 0 }}>Samples</h2>
-        {SAMPLES.map((s) => (
+        {SAMPLES.map((s, idx) => (
           <button
             key={s.name}
+            data-testid={`sandbox-sample-${idx}`}
             className="btn"
             onClick={() => {
               setText(s.text)
@@ -74,6 +75,7 @@ export function SandboxMode({ hex, onHex }: Props) {
       </div>
       <textarea
         className="paste"
+        data-testid="sandbox-input"
         value={text}
         onChange={(e) => setText(e.target.value)}
         spellCheck={false}
@@ -82,13 +84,13 @@ export function SandboxMode({ hex, onHex }: Props) {
       />
       <div className="samples">
         <label>
-          <input type="checkbox" checked={wrap} onChange={(e) => setWrap(e.target.checked)} /> wrap in MLLP (0x0B … 0x1C 0x0D)
+          <input data-testid="sandbox-wrap-mllp" type="checkbox" checked={wrap} onChange={(e) => setWrap(e.target.checked)} /> wrap in MLLP (0x0B … 0x1C 0x0D)
         </label>
         <label>
-          <input type="checkbox" checked={hex} onChange={(e) => onHex(e.target.checked)} /> hex view
+          <input data-testid="sandbox-toggle-hex" type="checkbox" checked={hex} onChange={(e) => onHex(e.target.checked)} /> hex view
         </label>
       </div>
-      {failure && <div className="toast bad">✖ Could not parse that input: {failure}</div>}
+      {failure && <div className="toast bad" data-testid="sandbox-error">✖ Could not parse that input: {failure}</div>}
       <div className="panel">
         <XRayInspector parsed={parsed} hex={hex} emptyText="Paste a message above." />
       </div>

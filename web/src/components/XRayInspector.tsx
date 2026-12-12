@@ -6,6 +6,8 @@ const GLYPH: Record<Severity, string> = { Ok: '✔', Info: 'ℹ', Warning: '▲'
 const VT = 0x0b
 const FS = 0x1c
 const CR = 0x0d
+/** Cap interactive DOM byte spans so multi-megabyte Sandbox pastes never freeze the browser. */
+const MAX_DISPLAY_BYTES = 32_768
 
 interface Props {
   parsed: ParsedMessage | null
@@ -36,11 +38,13 @@ interface Cell {
   text: string
 }
 
-function buildLines(p: ParsedMessage): Cell[][] {
+function buildLines(p: ParsedMessage, limit: number): Cell[][] {
   const bytes = p.raw_hex
+  const n = Math.min(bytes.length, limit)
   const d = p.delimiters
   const lines: Cell[][] = [[]]
-  bytes.forEach((b, i) => {
+  for (let i = 0; i < n; i++) {
+    const b = bytes[i] ?? 0
     const inPayload = i >= p.payload_start && i < p.payload_end
     let cell: Cell
     if (b === VT && i < p.payload_start) cell = { i, kind: 'mllp', text: '0B' }
@@ -55,7 +59,7 @@ function buildLines(p: ParsedMessage): Cell[][] {
     }
     lines[lines.length - 1]?.push(cell)
     if (b === CR && inPayload) lines.push([])
-  })
+  }
   return lines
 }
 
@@ -70,11 +74,11 @@ function XRayInner({ parsed, hex, brush, onBrush, emptyText, selectable, range, 
     return {
       tokenIdx: buildTokenIndex(parsed),
       sev: buildSeverityMap(parsed),
-      lines: buildLines(parsed),
+      lines: buildLines(parsed, MAX_DISPLAY_BYTES),
     }
   }, [parsed])
 
-  if (!parsed || !model) return <div className="empty">{emptyText ?? 'Select a message to inspect it.'}</div>
+  if (!parsed || !model) return <div className="empty" data-testid="xray-empty">{emptyText ?? 'Select a message to inspect it.'}</div>
 
   const onMove = (e: React.MouseEvent) => {
     const raw = (e.target as HTMLElement).dataset['i']
@@ -109,6 +113,7 @@ function XRayInner({ parsed, hex, brush, onBrush, emptyText, selectable, range, 
   }
 
   const bytes = parsed.raw_hex
+  const shownLen = Math.min(bytes.length, MAX_DISPLAY_BYTES)
   let ribbon = 'Hover any byte to see what it means.'
   let ribbonDiags: Diagnostic[] = []
   if (hover !== null && hover < bytes.length) {
@@ -132,14 +137,14 @@ function XRayInner({ parsed, hex, brush, onBrush, emptyText, selectable, range, 
   const inRange = (i: number) => (range ? i >= range[0] && i < range[1] : false)
 
   return (
-    <div>
+    <div data-testid="xray-inspector">
       <div className="xray-head">
         <h2>X-Ray · {parsed.message_type || 'unknown type'} · {parsed.control_id || 'no control id'}</h2>
-        <span className={`verdict ${verdict ? '' : 'clean'}`}>
+        <span data-testid="xray-verdict" className={`verdict ${verdict ? '' : 'clean'}`}>
           {verdict ? `${GLYPH.Warning} ${parsed.diagnostics.length} finding(s)` : `${GLYPH.Ok} clean`}
         </span>
       </div>
-      <div className="ribbon" aria-live="off">
+      <div className="ribbon" data-testid="xray-ribbon" aria-live="off">
         <span className="lbl">{ribbon}</span>
         {ribbonDiags.map((d) => (
           <div key={d.code + d.byte_start}>
@@ -148,6 +153,7 @@ function XRayInner({ parsed, hex, brush, onBrush, emptyText, selectable, range, 
         ))}
       </div>
       <div
+        data-testid="xray-surface"
         className={`xray${brush ? ' brush' : ''}${selectable && !brush ? ' selectable' : ''}`}
         onMouseMove={onMove}
         onMouseDown={onDown}
@@ -160,10 +166,10 @@ function XRayInner({ parsed, hex, brush, onBrush, emptyText, selectable, range, 
         style={{ marginTop: 8 }}
       >
         {hex
-          ? Array.from({ length: Math.ceil(bytes.length / 16) }, (_, r) => {
-              const slice = bytes.slice(r * 16, r * 16 + 16)
+          ? Array.from({ length: Math.ceil(shownLen / 16) }, (_, r) => {
+              const slice = bytes.slice(r * 16, Math.min(shownLen, r * 16 + 16))
               return (
-                <div className="hexrow" key={r}>
+                <div className="hexrow" data-testid="xray-hexrow" key={r}>
                   <span className="off">{(r * 16).toString(16).padStart(4, '0')}</span>
                   <span>
                     {slice.map((b, k) => {
@@ -190,10 +196,15 @@ function XRayInner({ parsed, hex, brush, onBrush, emptyText, selectable, range, 
               </div>
             ))}
       </div>
+      {bytes.length > MAX_DISPLAY_BYTES && (
+        <div className="empty" data-testid="xray-truncated-note">
+          Showing first {MAX_DISPLAY_BYTES.toLocaleString()} of {bytes.length.toLocaleString()} bytes; full message parsed.
+        </div>
+      )}
       {parsed.diagnostics.length > 0 && (
-        <div style={{ marginTop: 10 }}>
+        <div style={{ marginTop: 10 }} data-testid="xray-diag-list">
           {parsed.diagnostics.map((d, k) => (
-            <div className="diag" key={`${d.code}-${k}`}>
+            <div className="diag" key={`${d.code}-${k}`} data-testid={`xray-diag-${d.code}`}>
               <span className={`g ${d.severity}`}>{GLYPH[d.severity]}</span>
               <div>
                 <code>{d.code}</code> {d.summary}

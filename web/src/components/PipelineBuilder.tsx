@@ -16,13 +16,13 @@ interface Props {
   onDraft: (rules: PipelineRule[] | null) => void
 }
 
-const PALETTE: { label: string; make: () => PipelineRule; kind: PipelineRule['type'] }[] = [
-  { label: 'Normalize delimiters', kind: 'NormalizeMshDelimiters', make: () => ({ type: 'NormalizeMshDelimiters' }) },
-  { label: 'Escape free text', kind: 'EscapeFreeTextField', make: () => ({ type: 'EscapeFreeTextField', segment: 'OBX', field: 5 }) },
-  { label: 'Win-1252 → ASCII', kind: 'TranscodeWin1252ToAscii', make: () => ({ type: 'TranscodeWin1252ToAscii' }) },
-  { label: 'Trim extra pipe', kind: 'TrimExtraSeparator', make: () => ({ type: 'TrimExtraSeparator', segment: 'PV1', after_field: 2 }) },
-  { label: 'Route: clean → AA', kind: 'RouteOrQuarantine', make: () => ({ type: 'RouteOrQuarantine', condition: { type: 'Clean' }, action: 'Accept' }) },
-  { label: 'Route: poison → Q', kind: 'RouteOrQuarantine', make: () => ({ type: 'RouteOrQuarantine', condition: { type: 'Unrepairable' }, action: 'Quarantine' }) },
+const PALETTE: { id: string; label: string; make: () => PipelineRule; kind: PipelineRule['type'] }[] = [
+  { id: 'normalize', label: 'Normalize delimiters', kind: 'NormalizeMshDelimiters', make: () => ({ type: 'NormalizeMshDelimiters' }) },
+  { id: 'escape', label: 'Escape free text', kind: 'EscapeFreeTextField', make: () => ({ type: 'EscapeFreeTextField', segment: 'OBX', field: 5 }) },
+  { id: 'win1252', label: 'Win-1252 → ASCII', kind: 'TranscodeWin1252ToAscii', make: () => ({ type: 'TranscodeWin1252ToAscii' }) },
+  { id: 'trim', label: 'Trim extra pipe', kind: 'TrimExtraSeparator', make: () => ({ type: 'TrimExtraSeparator', segment: 'PV1', after_field: 2 }) },
+  { id: 'route-aa', label: 'Route: clean → AA', kind: 'RouteOrQuarantine', make: () => ({ type: 'RouteOrQuarantine', condition: { type: 'Clean' }, action: 'Accept' }) },
+  { id: 'route-q', label: 'Route: poison → Q', kind: 'RouteOrQuarantine', make: () => ({ type: 'RouteOrQuarantine', condition: { type: 'Unrepairable' }, action: 'Quarantine' }) },
 ]
 
 function describe(r: PipelineRule): string {
@@ -43,9 +43,51 @@ function sameRules(a: PipelineRule[], b: PipelineRule[]): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-function clampInt(raw: string, lo: number, hi: number): number {
+function clampInt(raw: string, lo: number, hi: number): number | null {
+  if (raw.trim() === '') return null
   const n = Math.trunc(Number(raw))
-  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : null
+}
+
+function NumInput({
+  value,
+  min,
+  max,
+  ariaLabel,
+  testId,
+  onCommit,
+}: {
+  value: number
+  min: number
+  max: number
+  ariaLabel: string
+  testId: string
+  onCommit: (n: number) => void
+}) {
+  const [raw, setRaw] = useState(String(value))
+  useEffect(() => setRaw(String(value)), [value])
+
+  return (
+    <input
+      aria-label={ariaLabel}
+      data-testid={testId}
+      type="number"
+      min={min}
+      max={max}
+      value={raw}
+      onChange={(e) => {
+        const next = e.target.value
+        setRaw(next)
+        const parsed = clampInt(next, min, max)
+        if (parsed !== null) onCommit(parsed)
+      }}
+      onBlur={() => {
+        const parsed = clampInt(raw, min, max) ?? value
+        setRaw(String(parsed))
+        if (parsed !== value) onCommit(parsed)
+      }}
+    />
+  )
 }
 
 export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDebt, techDebtEnabled, onDeploy, onDraft }: Props) {
@@ -75,35 +117,35 @@ export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDeb
   const patch = (i: number, rule: PipelineRule) => setDraft((rs) => rs.map((r, k) => (k === i ? rule : r)))
 
   return (
-    <section className="panel" aria-label="Pipeline builder">
+    <section className="panel" aria-label="Pipeline builder" data-testid="pipeline-builder">
       <h2>Pipeline · {shown.length}/{slots} slots {techDebtEnabled && `· tech debt ${techDebt}`}</h2>
-      {!editable && <div className="empty" style={{ padding: '0 0 6px' }}>Pause (<kbd>Space</kbd>) to edit the pipeline. Patching live messages adds tech debt.</div>}
-      {editable && dirty && <div className="toast bad" role="status">▲ Undeployed changes: press Deploy (resuming will deploy them for you).</div>}
+      {!editable && <div className="empty" data-testid="pipeline-readonly-note" style={{ padding: '0 0 6px' }}>Pause (<kbd>Space</kbd>) to edit the pipeline. Patching live messages adds tech debt.</div>}
+      {editable && dirty && <div className="toast bad" data-testid="pipeline-dirty-toast" role="status">▲ Undeployed changes: press Deploy (resuming will deploy them for you).</div>}
       <ol className="rail">
-        {shown.length === 0 && <li className="empty">Empty. Add blocks below: repairs first, then a route.</li>}
+        {shown.length === 0 && <li className="empty" data-testid="pipeline-empty">Empty. Add blocks below: repairs first, then a route.</li>}
         {shown.map((r, i) => (
-          <li key={i} className="block">
+          <li key={i} className="block" data-testid={`pipeline-slot-${i}`}>
             <span className="n">{i + 1}</span>
             <span className="d">{describe(r)}</span>
             {editable && r.type === 'EscapeFreeTextField' && (
               <span className="params">
-                <input aria-label="segment" value={r.segment} maxLength={3} onChange={(e) => patch(i, { ...r, segment: e.target.value.toUpperCase() })} />
+                <input aria-label="segment" data-testid={`pipeline-seg-${i}`} value={r.segment} maxLength={3} onChange={(e) => patch(i, { ...r, segment: e.target.value.toUpperCase() })} />
                 -
-                <input aria-label="field" type="number" min={1} max={99} value={r.field} onChange={(e) => patch(i, { ...r, field: clampInt(e.target.value, 1, 99) })} />
+                <NumInput ariaLabel="field" testId={`pipeline-num-${i}`} min={1} max={99} value={r.field} onCommit={(n) => patch(i, { ...r, field: n })} />
               </span>
             )}
             {editable && r.type === 'TrimExtraSeparator' && (
               <span className="params">
-                <input aria-label="segment" value={r.segment} maxLength={3} onChange={(e) => patch(i, { ...r, segment: e.target.value.toUpperCase() })} />
+                <input aria-label="segment" data-testid={`pipeline-seg-${i}`} value={r.segment} maxLength={3} onChange={(e) => patch(i, { ...r, segment: e.target.value.toUpperCase() })} />
                 after
-                <input aria-label="after field" type="number" min={1} max={99} value={r.after_field} onChange={(e) => patch(i, { ...r, after_field: clampInt(e.target.value, 1, 99) })} />
+                <NumInput ariaLabel="after field" testId={`pipeline-num-${i}`} min={1} max={99} value={r.after_field} onCommit={(n) => patch(i, { ...r, after_field: n })} />
               </span>
             )}
             {editable && (
               <span className="ctl">
-                <button className="btn" aria-label="move up" onClick={() => move(i, -1)} disabled={i === 0}>↑</button>
-                <button className="btn" aria-label="move down" onClick={() => move(i, 1)} disabled={i === draft.length - 1}>↓</button>
-                <button className="btn" aria-label="remove" onClick={() => setDraft((rs) => rs.filter((_, k) => k !== i))}>✕</button>
+                <button className="btn" data-testid={`pipeline-up-${i}`} aria-label="move up" onClick={() => move(i, -1)} disabled={i === 0}>↑</button>
+                <button className="btn" data-testid={`pipeline-down-${i}`} aria-label="move down" onClick={() => move(i, 1)} disabled={i === draft.length - 1}>↓</button>
+                <button className="btn" data-testid={`pipeline-rm-${i}`} aria-label="remove" onClick={() => setDraft((rs) => rs.filter((_, k) => k !== i))}>✕</button>
               </span>
             )}
           </li>
@@ -117,6 +159,7 @@ export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDeb
               return (
                 <button
                   key={p.label}
+                  data-testid={`pipeline-add-${p.id}`}
                   className="btn"
                   disabled={draft.length >= slots || locked}
                   title={locked ? 'Locked: the vendor has not conceded yet' : p.label}
@@ -130,6 +173,7 @@ export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDeb
           </div>
           <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'center' }}>
             <button
+              data-testid="pipeline-deploy"
               className="btn primary"
               disabled={!dirty}
               onClick={() => {
@@ -139,7 +183,7 @@ export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDeb
             >
               Deploy pipeline
             </button>
-            {error && <span className="toast bad">✖ {error}</span>}
+            {error && <span className="toast bad" data-testid="pipeline-error">✖ {error}</span>}
           </div>
         </>
       )}

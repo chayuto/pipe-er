@@ -25,7 +25,7 @@ export function FloorPanel({ events, snap }: Props) {
         <HospitalFloor events={events} load={snap ? snap.queue.length / Math.max(1, snap.buffer_cap) : 0} />
       </div>
       {snap && (
-        <section className="panel" style={{ marginBottom: 10 }}>
+        <section className="panel" data-testid="shift-stats" style={{ marginBottom: 10 }}>
           <h2>Shift stats</h2>
           <div className="stats">
             <span>Delivered</span><span>{snap.delivered}</span>
@@ -36,9 +36,9 @@ export function FloorPanel({ events, snap }: Props) {
           </div>
         </section>
       )}
-      <section className="panel" aria-label="Hospital floor">
+      <section className="panel" aria-label="Hospital floor" data-testid="floor-panel">
         <h2>Hospital floor</h2>
-        <div aria-live="polite" aria-relevant="additions">
+        <div aria-live="polite" aria-relevant="additions" data-testid="floor-live">
           {events.length === 0 && <div className="empty">All quiet.</div>}
           {events.slice(0, 14).map((e) => {
             const m = META[e.kind]

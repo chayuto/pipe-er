@@ -28,36 +28,37 @@ export function ActionDeck(p: Props) {
   const off = p.disabled || !p.hasSelection
   const r = p.lastAction
   return (
-    <section className="panel" aria-label="Actions">
-      {p.firstAction && <div className="clockin">STAMP [A] TO CLOCK IN</div>}
+    <section className="panel" aria-label="Actions" data-testid="action-deck">
+      {p.firstAction && <div className="clockin" data-testid="clockin-banner">STAMP [A] TO CLOCK IN</div>}
       <div className="deck">
         {can('Accept') && (
-          <button className={`act aa${p.firstAction ? ' pulse' : ''}`} disabled={off} onClick={p.onAccept}>
+          <button data-testid="btn-aa" className={`act aa${p.firstAction ? ' pulse' : ''}`} disabled={off} onClick={p.onAccept}>
             ✔ AA STAMP<small>accept · <kbd>A</kbd></small>
           </button>
         )}
         {can('Reject') && (
-          <button className="act ae" disabled={off} onClick={p.onReject}>
+          <button data-testid="btn-ae" className="act ae" disabled={off} onClick={p.onReject}>
             ▲ AE LEVER<small>reject · <kbd>E</kbd></small>
           </button>
         )}
         {can('Quarantine') && (
-          <button className="act q" disabled={off} onClick={p.onQuarantine}>
+          <button data-testid="btn-quarantine" className="act q" disabled={off} onClick={p.onQuarantine}>
             ✖ QUARANTINE<small>chute · <kbd>Q</kbd></small>
           </button>
         )}
         {can('Sanitizer') && (
-          <button className={`act tool${p.brush ? ' on' : ''}`} disabled={p.disabled} onClick={p.onToggleBrush} aria-pressed={p.brush}>
+          <button data-testid="btn-sanitizer" className={`act tool${p.brush ? ' on' : ''}`} disabled={p.disabled} onClick={p.onToggleBrush} aria-pressed={p.brush}>
             ✎ SANITIZER<small>{p.brush ? 'click a stray | · ' : 'brush · '}<kbd>S</kbd></small>
           </button>
         )}
       </div>
       {p.patches.length > 0 && (
-        <div className="patches">
+        <div className="patches" data-testid="quick-patches">
           <span className="lbl">Quick patch{p.debtCost > 0 ? ` (+${p.debtCost} tech debt)` : ''}:</span>
           {p.patches.map((x) => (
             <button
               key={x.label}
+              data-testid={`patch-btn-${x.rule.type}`}
               className="btn"
               disabled={off || x.locked}
               title={x.locked ? 'Locked: the vendor denies any change until you send proof' : x.label}
@@ -70,13 +71,13 @@ export function ActionDeck(p: Props) {
         </div>
       )}
       {r && (
-        <div className="ack">
-          <div className={`toast ${r.ok ? (r.outcome === 'Harm' ? 'bad' : 'good') : 'bad'}`}>
+        <div className="ack" data-testid="last-action">
+          <div data-testid="last-action-toast" className={`toast ${r.ok ? (r.outcome === 'Harm' ? 'bad' : 'good') : 'bad'}`}>
             {r.ok ? '' : '✖ '}
             {r.outcome ? outcomeText(r.outcome) : r.message}
             {r.score_delta !== 0 && ` (${r.score_delta > 0 ? '+' : ''}${r.score_delta})`}
           </div>
-          {r.ack && <b>{r.ack.split('\r').filter(Boolean).pop()}</b>}
+          {r.ack && <b data-testid="last-action-ack">{r.ack.split('\r').filter(Boolean).pop()}</b>}
         </div>
       )}
     </section>
