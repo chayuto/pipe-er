@@ -1,0 +1,24 @@
+:root {
+  /* Obsidian surfaces */
+  --bg: #0b1117;
+  --panel: #111a23;
+  --panel-2: #0d151d;
+  --line: #1f2d3a;
+  --text: #e6f1f5;
+  --text-dim: #8aa0ad;
+
+  /* Status (always paired with a glyph/label, never colour alone) */
+  --aa: #2ee59d;
+  --ae: #ffb648;
+  --harm: #ff6b84;
+  --harm-deep: #b81d38;
+  --delim: #38d9f5;
+  --mllp: #d49eff;
+  --escape: #f7e36d;
+
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --radius: 4px;
+
+  color-scheme: dark;
+}

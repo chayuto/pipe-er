@@ -1,0 +1,58 @@
+import type { ResolvedRecord, ShiftInfo, TickSnapshot } from '../engine/types'
+
+interface Props {
+  info: ShiftInfo
+  snap: TickSnapshot
+  records: ResolvedRecord[]
+  summary: string
+  nextShiftAvailable: boolean
+  onRetry: () => void
+  onNext: () => void
+}
+
+export function EndCard({ info, snap, records, summary, nextShiftAvailable, onRetry, onNext }: Props) {
+  const won = snap.status === 'Won'
+  const why =
+    snap.status === 'LostHarm'
+      ? 'Too much bad data reached the hospital.'
+      : snap.status === 'LostBufferOverflow'
+        ? 'The queue overflowed. Unacknowledged messages piled up in a retry storm.'
+        : snap.status === 'LostBelowPar'
+          ? `Every message was handled, but the score (${snap.score}) missed par (${snap.par_score}). Repairable messages should be fixed, not bounced.`
+          : 'All messages handled.'
+  return (
+    <div className="overlay" role="dialog" aria-label="End of shift">
+      <h1 className={won ? 'won' : 'lost'}>{won ? '✔ Shift complete' : '✖ Shift failed'}</h1>
+      <div>
+        {info.name} · {why}
+      </div>
+      <div className="stats" style={{ marginTop: 10, maxWidth: 360 }}>
+        <span>Score / par</span><span>{snap.score} / {snap.par_score}</span>
+        <span>Harm</span><span>{snap.harm}/{snap.harm_limit}</span>
+        <span>Delivered</span><span>{snap.delivered}</span>
+        <span>Poison caught</span><span>{snap.caught}</span>
+        <span>Bounced / false rejects</span><span>{snap.bounced} / {snap.false_rejects}</span>
+        <span>P99 latency</span><span>{snap.p99_ms} ms</span>
+      </div>
+      <table className="records">
+        <thead>
+          <tr><th>Message</th><th>Outcome</th><th>Score</th></tr>
+        </thead>
+        <tbody>
+          {records.map((r) => (
+            <tr key={r.msg_id}>
+              <td>{r.control_id || '—'}</td>
+              <td>{r.outcome === 'Delivered' || r.outcome === 'Caught' ? '✔' : r.outcome === 'Harm' ? '✖' : '▲'} {r.outcome}</td>
+              <td>{r.score_delta > 0 ? '+' : ''}{r.score_delta}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {summary && <div className="ack"><b>{summary}</b></div>}
+      <div className="btns" style={{ marginTop: 10 }}>
+        <button className="btn primary" onClick={onRetry}>Retry shift</button>
+        {won && nextShiftAvailable && <button className="btn" onClick={onNext}>Next shift →</button>}
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,52 @@
+import type { FloorEventKind, FloorEventView, TickSnapshot } from '../engine/types'
+
+const META: Record<FloorEventKind, { g: string; tone: 'good' | 'bad' | 'warn' }> = {
+  PatientAdmitted: { g: '✔', tone: 'good' },
+  ResultFiled: { g: '✔', tone: 'good' },
+  PhantomPatient: { g: '✖', tone: 'bad' },
+  WrongChart: { g: '✖', tone: 'bad' },
+  LabBatchDropped: { g: '✖', tone: 'bad' },
+  BedsLocked: { g: '✖', tone: 'bad' },
+  CmoStress: { g: '▲', tone: 'warn' },
+  RetryStorm: { g: '▲', tone: 'warn' },
+}
+
+interface Props {
+  events: FloorEventView[]
+  snap: TickSnapshot | null
+}
+
+/** Text feed of what the hospital is experiencing (the canvas floor arrives in M3). */
+export function FloorPanel({ events, snap }: Props) {
+  return (
+    <>
+      {snap && (
+        <section className="panel" style={{ marginBottom: 10 }}>
+          <h2>Shift stats</h2>
+          <div className="stats">
+            <span>Delivered</span><span>{snap.delivered}</span>
+            <span>Caught</span><span>{snap.caught}</span>
+            <span>Bounced</span><span>{snap.bounced}</span>
+            <span>False rejects</span><span>{snap.false_rejects}</span>
+            <span>Progress</span><span>{snap.resolved}/{snap.total}</span>
+          </div>
+        </section>
+      )}
+      <section className="panel" aria-label="Hospital floor">
+        <h2>Hospital floor</h2>
+        <div aria-live="polite" aria-relevant="additions">
+          {events.length === 0 && <div className="empty">All quiet.</div>}
+          {events.slice(0, 14).map((e) => {
+            const m = META[e.kind]
+            return (
+              <div key={e.seq} className={`floor-event ${m.tone}`}>
+                <span className="g">{m.g}</span>
+                <span>{e.text}</span>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+    </>
+  )
+}
