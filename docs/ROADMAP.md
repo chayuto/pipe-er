@@ -266,36 +266,36 @@ Difficulty: ★ easy · ★★ moderate · ★★★ hard (take extra care; cons
 
 ### M3 — Full campaign, Hospital Floor, audio, Daily mode, CI (Gate 3)
 
-- [ ] **M3.1 ★★ Shift 3 UI** — delimiter visualizer (show the 5 declared delimiters from MSH-1/MSH-2, highlight custom ones) + Normalize button (`ApplyPatch`).
-- [ ] **M3.2 ★★★ `PipelineBuilder.tsx` (Shift 4+)** — 4 slots, the 5 rule kinds as blocks with their parameters, `R` toggles drawer;
+- [x] **M3.1 ★★ Shift 3 UI** — delimiter visualizer (show the 5 declared delimiters from MSH-1/MSH-2, highlight custom ones) + Normalize button (`ApplyPatch`).
+- [x] **M3.2 ★★★ `PipelineBuilder.tsx` (Shift 4+)** — 4 slots, the 5 rule kinds as blocks with their parameters, `R` toggles drawer;
   editing allowed only while paused (else offer a "quick patch" that costs +15 tech debt); Tech Debt meter + P99 readout in top bar.
-- [ ] **M3.3 ★★ `VendorChat.tsx` (Shift 5)** — pager drawer, `V` to open; select a byte range in raw/hex view and "Send Receipt"
+- [x] **M3.3 ★★ `VendorChat.tsx` (Shift 5)** — pager drawer, `V` to open; select a byte range in raw/hex view and "Send Receipt"
   (`SendVendorReceipt`); show vendor replies.
-- [ ] **M3.4 ★★★ `HospitalFloor.tsx`** — Canvas 2D per §2.1 (160×104, integer scale, palette-string sprites, offscreen pre-baked
+- [x] **M3.4 ★★★ `HospitalFloor.tsx`** — Canvas 2D per §2.1 (160×104, integer scale, palette-string sprites, offscreen pre-baked
   floorplan, `Math.round` coordinates). Animate `FloorEvent`s purely in TS `requestAnimationFrame` (no WASM calls per frame).
   Rooms: ER, Lab, Wards/ICU, CMO office. `aria-live` text mirror. Reduced-motion: no shake.
-- [ ] **M3.5 ★★ Procedural audio** → `web/src/audio/engine.ts` + `cues.ts`, following the research recipes (§2.1). Unlock on first
+- [x] **M3.5 ★★ Procedural audio** → `web/src/audio/engine.ts` + `cues.ts`, following the research recipes (§2.1). Unlock on first
   gesture; `M` + top-bar mute (persist in `localStorage` inside try/catch); resume on `suspended`/`interrupted`.
-- [ ] **M3.6 ★★ Daily Seeded Shift** — date from the **local** calendar (`YYYY-MM-DD`), `WasmShift.daily(date)`, end card with
+- [x] **M3.6 ★★ Daily Seeded Shift** — date from the **local** calendar (`YYYY-MM-DD`), `WasmShift.daily(date)`, end card with
   `summary()` and a "Copy" button (Clipboard API with a `<textarea>` fallback). Link format `…/#daily=YYYY-MM-DD` optional.
-- [ ] **M3.7 ★★ `.github/workflows/deploy.yml`** — on push to `main` + PRs: checkout; Rust stable + `wasm32-unknown-unknown`;
+- [x] **M3.7 ★★ `.github/workflows/deploy.yml`** — on push to `main` + PRs: checkout; Rust stable + `wasm32-unknown-unknown`;
   `Swatinem/rust-cache`; `cargo test --workspace`; clippy; install `wasm-bindgen-cli` at the lockfile version (cache it) and a
   pinned binaryen release for `wasm-opt`; `scripts/build-wasm.sh` (size gate); `pnpm/action-setup` + `actions/setup-node`
   (`cache: pnpm`); `pnpm install --frozen-lockfile`; typecheck; build; on `main` only: `actions/upload-pages-artifact`
   (`web/dist`) + `actions/deploy-pages` (permissions `pages: write`, `id-token: write`). Write the gz size to the job summary.
   Pin every action to a released major version. *Needs the user to create the GitHub repo and enable Pages (Settings → Pages → GitHub Actions).*
-- [ ] **M3.8 ★ `README.md` + `LICENSE`** — README per §2.1 shape, HL7® notice, synthetic-data statement, measured wasm size,
+- [~] **M3.8 ★ `README.md` + `LICENSE`** (README + MIT LICENSE done; the MIT-vs-split question is still open for the user) — README per §2.1 shape, HL7® notice, synthetic-data statement, measured wasm size,
   local build commands. **Ask the user** which licence: MIT only (current `Cargo.toml`) or the research's split
   (MIT code + CC BY-NC-SA 4.0 for scenarios/text). Default to MIT if no answer.
 - [ ] **Gate 3** — all Gate 2 commands + CI green on a PR + deployed page loads under `/pipe-er/`. **Pause for user review.**
 
 ### M4 — Launch readiness (v1.0 release)
 
-- [ ] **M4.1 ★ QA matrix** (`docs/QA.md` checklist): viewports 1280×720, 1440×900, 1920×1080, 2560×1440, and < 1024 notice;
+- [x] **M4.1 ★ QA matrix** (checklist written in `docs/QA.md`; the boxes still need a human pass) (`docs/QA.md` checklist): viewports 1280×720, 1440×900, 1920×1080, 2560×1440, and < 1024 notice;
   Chrome, Firefox, Safari; `/` does not open Firefox Quick Find; `Space` does not scroll; typing in Sandbox/Rule Builder never
   triggers shortcuts; audio unlock + tab-switch recovery; mute is clickless; reduced-motion; focus rings visible; colour-blind
   check (every state has a glyph); daily seed identical across two machines on the same local date.
-- [ ] **M4.2 ★ ADRs** in `docs/adr/` (short, one page each): Rust/WASM core vs TS engine; Canvas 2D vs PixiJS;
+- [x] **M4.2 ★ ADRs** in `docs/adr/` (short, one page each): Rust/WASM core vs TS engine; Canvas 2D vs PixiJS;
   SplitMix64 + local-date seeding; coarse-grained WASM boundary; procedural audio vs audio files.
 - [ ] **M4.3 ★ README media + metrics** — measured gz wasm size, JS bundle size, test counts; a short hero clip/GIF
   (< 3 MB, or link an uploaded video) recorded by the user.
@@ -404,4 +404,26 @@ Append newest at the bottom. Format: `YYYY-MM-DD · task · result · commands �
   - Not yet wired (written, typechecked, untested in the UI): `audio/`, `HospitalFloor.tsx`, `PipelineBuilder.tsx`,
     `VendorChat.tsx`, `.github/workflows/deploy.yml` (M3 work in progress).
   - README.md and LICENSE (MIT, matching `Cargo.toml`) added at the user's request; the licence question in M3.8 is still open.
+- 2026-12-12 · M3.1–M3.7 wired (pending independent review + Gate 3) · `cargo test --workspace` 56 pass · `pnpm --dir web
+  typecheck/build` clean (JS 85.8 KB gz, wasm 60.7 KB gz) · headless UI bots (Playwright, cached Chromium) won Shift 3
+  (delimiter view + Normalize patch), Shift 4 (pipeline built while paused at start, 4 rules, 0 harm, 16 ms P99) and Shift 5
+  (drag the drifted pipe in the X-Ray → Send receipt → vendor concedes → Trim unlocked → pipeline), and ran Daily (local date
+  seed, share line + Copy button). No console errors.
+  - All five shifts + Daily + Sandbox are playable. Shifts with the Pipeline tool (4, 5, Daily) start **paused** so the
+    player can build the pipeline before the first message ages; Space starts the clock.
+  - Audio is procedural (`audio/`), unlocked on the first gesture, `M` / top-bar button to mute (persisted). Hospital floor is a
+    160x104 canvas at integer scale in a 350 px right column (`HospitalFloor.tsx`).
+  - The Daily bot in the smoke test only used one route rule and correctly finished *below par* (60/170): bouncing repairable
+    messages is penalised by design.
+  - Still open for Gate 3: user enables GitHub Pages (Settings → Pages → GitHub Actions) so `deploy` can pass; check the
+    deployed page under `/pipe-er/`; licence decision; user review.
+- 2026-12-12 · **Gate 3 reached** (M3.1–M3.7 done, awaiting user review) · Opus review of the M3 UI wiring: 12 findings + 1 extra,
+  all fixed: undeployed pipeline now shown honestly and auto-deployed on resume; end card floats above the scrolling column and
+  takes focus; R no longer discards the draft (builder stays mounted); numeric inputs clamped and dispatch errors returned as
+  `ok:false`; single live region for floor events; Daily re-reads the local date on open; selection derived so focus survives a
+  stamp; receipt button disabled while paused with 32 B hint + "Select flagged bytes" keyboard path; range drag only re-renders
+  on change; key repeat ignored for X/M; canvas scale uses devicePixelRatio and reduced-motion listener; aria names/pressed
+  states; alarm hysteresis. Re-ran bots: Shifts 3, 4, 5 won again, no console errors. JS 86.3 KB gz, wasm 60.7 KB gz.
+  - Still needs the user: enable GitHub Pages, licence decision, commit/push of the uncommitted M3 work (remember the three new
+    untracked files), human pass on `docs/QA.md`.
 
