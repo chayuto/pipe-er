@@ -8,9 +8,11 @@ Inspect a message with the **X-Ray**, repair it with the **Sanitizer Brush** or 
 `AA`, bounce it `AE`, or drop it in the **Quarantine** chute. No HL7 knowledge needed: hover any byte and the ribbon
 tells you what it means.
 
-> **Status:** early development. Shifts 1–2 and the **X-Ray Sandbox** are playable in the browser. The engine for
-> Shifts 3–5 and the Daily Seeded Shift is done and tested; their UI is next. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
-> There is no hosted demo yet; run it locally (below).
+**Play it:** <https://chayuto.github.io/pipe-er/> (desktop browser, keyboard recommended).
+
+> **Status:** feature-complete v1.0 release candidate. All five campaign shifts, the **Daily Seeded Shift** and the
+> **X-Ray Sandbox** are playable. Remaining work is a manual cross-browser QA pass ([`docs/QA.md`](docs/QA.md)) and
+> launch. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Why it is interesting
 
@@ -64,7 +66,15 @@ scripts/build-wasm.sh
 pnpm --dir web typecheck && pnpm --dir web build
 ```
 
-Measured on the current build: **wasm 60 KB gzipped** (budget 80 KB), JS 79 KB gzipped.
+Measured on the current build (2026-12-13):
+
+| Metric | Value |
+|---|---|
+| `.wasm` gzipped (`gzip -9`) | **60,115 B** (budget 81,920 B) |
+| `.wasm` raw | 131,634 B |
+| JS bundle gzipped (React + game UI) | 86.3 KB |
+| CSS gzipped | 2.8 KB |
+| Rust tests | 56 (25 unit · 9 golden fixtures · 18 headless shift bots · 4 seeded robustness) |
 
 ## Data and legal
 
