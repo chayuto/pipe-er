@@ -8,7 +8,7 @@
 ## 0. How to use this file (read first, every session)
 
 1. Read, in this order: `AGENTS.md` → `SPEC.md` → `docs/FIXTURES.md` → this file (§1–§3, then your task).
-2. Pick the **first unchecked task** in the lowest open milestone. Do **one task per session** unless it is tiny.
+2. Run every task through the loop in `docs/BUILD_CYCLE.md` (plan → build → V&V → review). Pick the **first unchecked task** in the lowest open milestone. Do **one task per session** unless it is tiny.
 3. Do not start a milestone until the previous milestone's **Gate** passes and the user has reviewed it
    (`KICKOFF_PROMPT.md` requires a pause for review after each gate).
 4. When a task is done: run its **Done when** checks, tick its checkbox here, and append one entry to the
@@ -105,7 +105,7 @@ PHI scrubber, Endless mode, emoji share grid, mobile layout, Playwright E2E, com
 - **Done (M1):** `src/shift.rs` exists and `lib.rs` re-exports
   `shift_catalog, shift_info, ActionResult, ChatMessage, FloorEvent, FloorEventKind, Outcome, QueueItem,
   ShiftAction, ShiftEngine, ShiftInfo, ShiftStatus, TickSnapshot` — implement exactly these names.
-- Missing: golden fixture tests, headless shift tests, `hl7-wasm`, `web/`, CI, README, LICENSE.
+- Missing (after M2): CI, README, LICENSE, Shifts 3–5 UI, Daily UI, audio, floor canvas.
 
 ---
 
@@ -216,51 +216,51 @@ Difficulty: ★ easy · ★★ moderate · ★★★ hard (take extra care; cons
 
 ### M2 — WASM bridge + playable vertical slice: Shifts 1–2 + Sandbox (Gate 2)
 
-- [ ] **M2.1 ★★ `crates/hl7-wasm` bridge.** Exports per `SPEC.md` §3: `inspect_hl7(bytes: &[u8]) -> JsValue`,
+- [x] **M2.1 ★★ `crates/hl7-wasm` bridge.** Exports per `SPEC.md` §3: `inspect_hl7(bytes: &[u8]) -> JsValue`,
   `daily_seed(date: &str)`, `shift_catalog()`, and a `#[wasm_bindgen] struct WasmShift` wrapping `ShiftEngine` with
   `new(shift_id, seed: u64)` (JS `BigInt`), `daily(date)`, `tick(dt_ms)`, `dispatch(action: JsValue)`, `message(msg_id)`,
   `summary()`. Serialize with `serde-wasm-bindgen`. Pin `wasm-bindgen = "=0.2.x"` (exact). Errors become `Err(JsValue)` — never panic.
   Hand-write matching TS types in `web/src/engine/types.ts`; serde enums with `#[serde(tag = "type")]` map to TS discriminated unions.
 
-- [ ] **M2.2 ★ WASM build script** → `scripts/build-wasm.sh` (bash, `set -euo pipefail`):
+- [x] **M2.2 ★ WASM build script** → `scripts/build-wasm.sh` (bash, `set -euo pipefail`):
   read the `wasm-bindgen` version from `Cargo.lock`; fail with a clear message if `wasm-bindgen --version` differs
   (install with `cargo install wasm-bindgen-cli --version <v> --locked`);
   `cargo build -p hl7-wasm --target wasm32-unknown-unknown --release`;
   `wasm-bindgen --target web --out-dir web/src/wasm target/wasm32-unknown-unknown/release/hl7_wasm.wasm`;
   `wasm-opt -Oz` in place on `web/src/wasm/hl7_wasm_bg.wasm`; print raw and `gzip -9` sizes; exit non-zero if gz > 81,920 bytes.
 
-- [ ] **M2.3 ★ Scaffold `web/`** with pnpm + Vite React-TS template. `tsconfig` strict. Scripts: `dev`, `build`,
+- [x] **M2.3 ★ Scaffold `web/`** with pnpm + Vite React-TS template. `tsconfig` strict. Scripts: `dev`, `build`,
   `typecheck` (`tsc --noEmit`), `wasm` (runs `../scripts/build-wasm.sh`). `vite.config.ts`:
   `base: process.env.GITHUB_ACTIONS ? '/pipe-er/' : '/'`. Load WASM once with the generated `init()`
   (it handles `instantiateStreaming` and the MIME fallback). `web/src/wasm/` and `web/dist/` stay gitignored.
 
-- [ ] **M2.4 ★★ Workstation shell + design tokens.** `web/src/styles/tokens.css` (colours from §2.1), CSS grid layout from §2.1,
+- [x] **M2.4 ★★ Workstation shell + design tokens.** `web/src/styles/tokens.css` (colours from §2.1), CSS grid layout from §2.1,
   footer with the HL7® notice, viewport notice below 1024px (non-blocking banner). No title screen.
 
-- [ ] **M2.5 ★★ Engine loop hook** `web/src/engine/useShift.ts`: call `tick` on a **fixed 100 ms interval**
+- [x] **M2.5 ★★ Engine loop hook** `web/src/engine/useShift.ts`: call `tick` on a **fixed 100 ms interval**
   (`setInterval`), never inside `requestAnimationFrame` and never on hover (AGENTS rule 2). Animate SLA bars between ticks in
   TS/CSS from the last snapshot. Pause on `Space` and when the tab is hidden.
 
-- [ ] **M2.6 ★ `QueueFeed.tsx`** — message cards with type badge, sender, SLA bar, retry count, severity glyph; `J`/`K` select.
+- [x] **M2.6 ★ `QueueFeed.tsx`** — message cards with type badge, sender, SLA bar, retry count, severity glyph; `J`/`K` select.
 
-- [ ] **M2.7 ★★★ `XRayInspector.tsx`** — after selection, call `message(id)` once; render bytes as segment rows with token
+- [x] **M2.7 ★★★ `XRayInspector.tsx`** — after selection, call `message(id)` once; render bytes as segment rows with token
   spans; build a `Int32Array` byte→narrowest-token index **once per parse** so hover lookup is O(1) and pure TS;
   ribbon shows `PID-5: Patient Name -> ELENA VANCE` style labels; `X` toggles raw/hex; MLLP bytes as `[0B] [1C] [0D]` pills;
   diagnostics underline their spans with glyph + colour.
 
-- [ ] **M2.8 ★★ `ActionDeck.tsx` + global keyboard** — AA stamp, AE lever, Quarantine chute, Sanitizer toggle; the keyboard
+- [x] **M2.8 ★★ `ActionDeck.tsx` + global keyboard** — AA stamp, AE lever, Quarantine chute, Sanitizer toggle; the keyboard
   guards from §2.1. Show the returned ACK string (e.g. `MSA|AA|MSG1001`) after each action.
 
-- [ ] **M2.9 ★★ Sanitizer Brush** — with `S` active, clicking a stray separator inside a flagged span dispatches `SanitizeSpan`;
+- [x] **M2.9 ★★ Sanitizer Brush** — with `S` active, clicking a stray separator inside a flagged span dispatches `SanitizeSpan`;
   re-fetch `message(id)` and show the columns snapping back.
 
-- [ ] **M2.10 ★★ `SandboxMode.tsx`** — top-bar toggle; textarea paste; convert text to bytes (`\n`/`\r\n` → `\r`, optional
+- [x] **M2.10 ★★ `SandboxMode.tsx`** — top-bar toggle; textarea paste; convert text to bytes (`\n`/`\r\n` → `\r`, optional
   "wrap in MLLP" checkbox, accept `<0x0B>`-style escapes); call `inspect_hl7` debounced on input (≈150 ms); reuse the X-Ray view.
   Banner verbatim: *"100% client-side Rust/WASM — zero data leaves your browser. Do not paste real PHI."*
 
-- [ ] **M2.11 ★ Shift select + end-of-shift screen** for Shifts 1–2 (score, harm, outcome list, retry).
+- [x] **M2.11 ★ Shift select + end-of-shift screen** for Shifts 1–2 (score, harm, outcome list, retry).
 
-- [ ] **Gate 2** — `cargo test --workspace` · clippy · `scripts/build-wasm.sh` (log gz size) ·
+- [x] **Gate 2 (passed, awaiting user review)** — `cargo test --workspace` · clippy · `scripts/build-wasm.sh` (log gz size) ·
   `pnpm --dir web typecheck && pnpm --dir web build` · manual smoke in `pnpm --dir web dev` (play Shift 1 to a win and a loss;
   paste fixture 3A into Sandbox). **Pause for user review.**
 
@@ -369,3 +369,39 @@ Append newest at the bottom. Format: `YYYY-MM-DD · task · result · commands �
   - Tunables are in the `SPECS` table + consts at the top of `shift.rs`. Oracle bot wins shifts 1–5 (10 seeds each) and 25 daily
     dates with 0 harm; rubber-stamp loses all; idle loses by buffer overflow. No tuning was needed yet — playtest feel is untested.
   - The `docs/FIXTURES.md` typo in Fixture 3A was handled by using the single-`&` variant, as planned.
+- 2026-12-12 · M2.1–M2.11 + Gate 2 · done · `cargo test --workspace` (52 pass) · clippy clean · `scripts/build-wasm.sh`:
+  **wasm raw 131,249 B, gzip 59,912 B** (limit 81,920) · `pnpm --dir web typecheck && pnpm --dir web build` clean
+  (JS 78 KB gz, wasm 60 KB gz). Smoke-tested headlessly with Playwright (system Chromium shell, 1440x900): Shift 1 plays
+  (A / E hotkeys, ACK strings), Shift 2 Sanitizer Brush repairs fixture 2A then AA delivers, Sandbox parses the 3A sample,
+  typing in the textarea triggers no shortcuts, Space pauses, no console errors. Not yet done: Firefox/Safari, a full win/loss
+  playthrough by a human.
+  - **Size trap (important):** the first bridge used serde `Deserialize` for `ShiftAction`/`PipelineRule` and the wasm was
+    **91 KB gz (over budget)**. Internally tagged enum deserialization + float error formatting cost ~37 KB gz. The fix: actions are
+    decoded by hand from JS objects in `crates/hl7-wasm/src/lib.rs` (`parse_action`, `parse_rule`, via `Reflect.get`);
+    only `Serialize` (Rust → JS) uses serde. If you add a `ShiftAction`/`PipelineRule` variant, update the hand parser **and**
+    `web/src/engine/types.ts`. Do not reintroduce serde `Deserialize` on the wasm path.
+  - `wasm-bindgen` is pinned `=0.2.130`; `wasm-bindgen-cli 0.2.130` is installed locally. `wasm-opt` flags are passed
+    explicitly in `build-wasm.sh` (the `strip = true` profile hides the target-features section; harmless warning).
+  - `web/` needs `scripts/build-wasm.sh` run once before `typecheck`/`build` (generated `web/src/wasm/` is gitignored).
+  - Playable in the UI: Shifts 1–2 + Sandbox. Shift tabs 3–5 are disabled placeholders; the engine already supports them.
+    `FloorPanel.tsx` is a text feed; M3.4 replaces it with the canvas. `QueueFeed` hides a message's severity glyph until it has
+    been selected once (`?` until inspected).
+  - Shifts select UI is just the top-bar tabs; "Next shift" appears on the end card when the next shift is playable.
+  - Local visual testing: the `local-visual-test` skill's pinned browser is missing; a cached `chromium_headless_shell-1255`
+    works by passing `executablePath` to `chromium.launch` (don't run `npx playwright install` without asking: the owner
+    cleared the browser cache on purpose).
+- 2026-12-12 · Review of M1/M2 (independent Opus agent) · 10 findings, all triaged and fixed unless noted · cargo tests now 56
+  (25 unit + 9 golden + 18 headless + 4 robustness), clippy clean, wasm 60.1 KB gz, JS 78.6 KB gz, headless-browser smoke OK.
+  - Engine: messages are now judged against the generator's `canonical` bytes (poison = `canonical == None`; `AA` is only
+    `Delivered` when the bytes equal canonical), so odd `Trim` parameters can no longer turn poison into "Delivered".
+    Sanitizer spans must lie inside the flagged span; vendor receipts must be 1–32 bytes overlapping the drift span.
+    Message actions are denied while paused (only `SetPipelineRules` works), `par_score` (85% of the best score) and the new
+    `ShiftStatus::LostBelowPar` stop a bounce-everything bot from winning shifts 2–5 (tested over 10 seeds each).
+    P99 counts only auto-processed messages.
+  - Web: one keyed `ShiftRun` per run (the hook owns create/interval/free in one effect), stable event keys,
+    `e.repeat` ignored for A/E/Q, `/ ' Space` and arrows always swallowed outside editable fields, sandbox hex state lifted,
+    large pastes no longer overflow the stack, hidden-tab start pauses, `onBrush` memoized.
+  - Not yet wired (written, typechecked, untested in the UI): `audio/`, `HospitalFloor.tsx`, `PipelineBuilder.tsx`,
+    `VendorChat.tsx`, `.github/workflows/deploy.yml` (M3 work in progress).
+  - README.md and LICENSE (MIT, matching `Cargo.toml`) added at the user's request; the licence question in M3.8 is still open.
+
