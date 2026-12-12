@@ -260,6 +260,7 @@ fn vendor_gate_trim_locked_until_receipt() {
     assert!(!e.dispatch(ShiftAction::ApplyPatch { msg_id: id, rule: trim.clone() }).ok);
     e.pause();
     assert!(!e.dispatch(ShiftAction::SetPipelineRules { rules: vec![trim.clone()] }).ok);
+    e.resume();
     // The brush can't paper over the drift either.
     let d = e.message(id).expect("parsed").diagnostics_with(codes::SCHEMA_DRIFT_EXTRA_SEP).next().cloned().expect("drift");
     assert!(!e.dispatch(ShiftAction::SanitizeSpan { msg_id: id, byte_start: d.byte_start, byte_end: d.byte_end }).ok);
@@ -268,12 +269,87 @@ fn vendor_gate_trim_locked_until_receipt() {
     assert!(!wrong.ok);
     assert_eq!(wrong.chat.len(), 1);
     assert!(!e.snapshot().trim_unlocked);
+    // Sweeping or empty receipts do not count as evidence.
+    assert!(!e.dispatch(ShiftAction::SendVendorReceipt { msg_id: id, byte_start: 0, byte_end: u32::MAX }).ok);
+    assert!(!e.dispatch(ShiftAction::SendVendorReceipt { msg_id: id, byte_start: d.byte_start, byte_end: d.byte_start }).ok);
+    assert!(!e.snapshot().trim_unlocked);
     // The right one concedes.
     let right = e.dispatch(ShiftAction::SendVendorReceipt { msg_id: id, byte_start: d.byte_start, byte_end: d.byte_end });
     assert!(right.ok, "{}", right.message);
     assert!(e.snapshot().trim_unlocked);
     assert!(e.dispatch(ShiftAction::ApplyPatch { msg_id: id, rule: trim }).ok);
     assert!(e.message(id).expect("parsed").is_clean());
+}
+
+#[test]
+fn sanitizer_only_accepts_the_flagged_span() {
+    let mut e = ShiftEngine::new(2, 1).expect("shift 2");
+    let id = e.snapshot().queue[0].id; // fixture 2A
+    let d = e.message(id).expect("parsed").diagnostics_with(codes::UNESCAPED_FIELD_SEP).next().cloned().expect("flagged");
+    // A sweeping brush stroke is refused and the message is untouched.
+    assert!(!e.dispatch(ShiftAction::SanitizeSpan { msg_id: id, byte_start: 0, byte_end: 100_000 }).ok);
+    assert!(!e.dispatch(ShiftAction::SanitizeSpan { msg_id: id, byte_start: d.byte_start, byte_end: d.byte_start }).ok);
+    assert!(e.message(id).expect("parsed").has_code(codes::UNESCAPED_FIELD_SEP));
+    assert!(e.dispatch(ShiftAction::SanitizeSpan { msg_id: id, byte_start: d.byte_start, byte_end: d.byte_end }).ok);
+    assert!(e.message(id).expect("parsed").is_clean());
+}
+
+#[test]
+fn message_actions_are_denied_while_paused() {
+    let mut e = ShiftEngine::new(1, 1).expect("shift 1");
+    let id = e.snapshot().queue[0].id;
+    e.pause();
+    assert!(!e.dispatch(ShiftAction::AcceptAA { msg_id: id }).ok);
+    assert!(!e.dispatch(ShiftAction::Quarantine { msg_id: id }).ok);
+    assert_eq!(e.snapshot().queue.len(), 1);
+    e.resume();
+    assert!(e.dispatch(ShiftAction::AcceptAA { msg_id: id }).ok);
+}
+
+#[test]
+fn corrupting_a_poison_pill_with_odd_rules_never_scores_as_delivered() {
+    // Regression: Trim{PID,3} + Trim{PID,2} used to make a missing-MRN message "clean".
+    let mut e = ShiftEngine::daily("2026-01-05").expect("daily");
+    e.pause();
+    let rules = vec![
+        PipelineRule::TrimExtraSeparator { segment: "PID".into(), after_field: 3 },
+        PipelineRule::TrimExtraSeparator { segment: "PID".into(), after_field: 2 },
+        PipelineRule::RouteOrQuarantine { condition: RouteCondition::Clean, action: RouteAction::Accept },
+    ];
+    assert!(e.dispatch(ShiftAction::SetPipelineRules { rules }).ok);
+    e.resume();
+    for _ in 0..600 {
+        if e.tick(100).status.is_over() {
+            break;
+        }
+    }
+    let snap = e.snapshot();
+    assert!(snap.harm > 0, "mangled messages must register as harm, got {snap:?}");
+}
+
+/// Quarantines everything that is not already perfect: never repairs, never uses the new mechanic.
+fn bouncer(e: &mut ShiftEngine, snap: &TickSnapshot, _tick: u32) {
+    for item in &snap.queue {
+        let Some(p) = e.message(item.id) else { continue };
+        let action = if p.is_clean() {
+            ShiftAction::AcceptAA { msg_id: item.id }
+        } else {
+            ShiftAction::Quarantine { msg_id: item.id }
+        };
+        if e.dispatch(action).ok {
+            return;
+        }
+    }
+}
+
+#[test]
+fn bouncing_everything_cannot_win_shifts_that_teach_a_repair() {
+    for id in 2..=5u8 {
+        for seed in 0..10u64 {
+            let r = run(ShiftEngine::new(id, seed * 31 + 7).expect("shift"), bouncer);
+            assert!(r.status.is_over() && r.status != ShiftStatus::Won, "shift {id} seed {seed}: bouncer got {:?} score {} par {}", r.status, r.last.score, r.last.par_score);
+        }
+    }
 }
 
 #[test]

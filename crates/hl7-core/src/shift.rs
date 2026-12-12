@@ -35,6 +35,10 @@ const SCORE_CAUGHT: i32 = 15;
 const SCORE_BOUNCED: i32 = -3;
 const SCORE_FALSE_REJECT: i32 = -10;
 const SCORE_HARM: i32 = -25;
+/// Share of the best possible score needed to win.
+const PAR_PCT: i32 = 85;
+/// Longest receipt span the vendor will look at.
+const MAX_RECEIPT_BYTES: u32 = 32;
 
 /// Simulated latency of one auto-processed message: base + per rule + debt.
 const LATENCY_BASE_MS: u32 = 4;
@@ -99,11 +103,16 @@ pub enum ShiftStatus {
     Won,
     LostBufferOverflow,
     LostHarm,
+    /// Every message was handled but the score missed par (e.g. bouncing repairable messages).
+    LostBelowPar,
 }
 
 impl ShiftStatus {
     pub fn is_over(self) -> bool {
-        matches!(self, ShiftStatus::Won | ShiftStatus::LostBufferOverflow | ShiftStatus::LostHarm)
+        matches!(
+            self,
+            ShiftStatus::Won | ShiftStatus::LostBufferOverflow | ShiftStatus::LostHarm | ShiftStatus::LostBelowPar
+        )
     }
 }
 
@@ -232,6 +241,8 @@ pub struct TickSnapshot {
     pub queue: Vec<QueueItem>,
     pub buffer_cap: u32,
     pub score: i32,
+    /// Score needed to win once every message is handled.
+    pub par_score: i32,
     pub harm: u32,
     pub harm_limit: u32,
     pub tech_debt: u32,
@@ -627,6 +638,7 @@ pub struct ShiftEngine {
     clock: u64,
     status: ShiftStatus,
     score: i32,
+    par_score: i32,
     harm: u32,
     tech_debt: u32,
     delivered: u32,
@@ -648,10 +660,6 @@ pub struct ShiftEngine {
 
 fn severity_of(parsed: &ParsedMessage) -> Severity {
     parsed.diagnostics.iter().map(|d| d.severity).max().unwrap_or(Severity::Ok)
-}
-
-fn is_unrepairable(parsed: &ParsedMessage) -> bool {
-    parsed.diagnostics.iter().any(|d| codes::is_unrepairable(&d.code))
 }
 
 fn p99(latencies: &[u32]) -> u32 {
@@ -708,6 +716,7 @@ impl ShiftEngine {
             clock: 0,
             status: ShiftStatus::Running,
             score: 0,
+            par_score: 0,
             harm: 0,
             tech_debt: 0,
             delivered: 0,
@@ -725,6 +734,12 @@ impl ShiftEngine {
             pending_events: Vec::new(),
             pending_chat: Vec::new(),
         };
+        let best: i32 = e
+            .plan
+            .iter()
+            .map(|g| if g.canonical.is_none() { SCORE_CAUGHT } else { SCORE_DELIVERED })
+            .sum();
+        e.par_score = best * PAR_PCT / 100;
         // Message #1 is on screen from the first frame.
         let mut ev = Vec::new();
         e.spawn_due(&mut ev);
@@ -817,6 +832,7 @@ impl ShiftEngine {
             queue,
             buffer_cap: self.info.buffer_cap,
             score: self.score,
+            par_score: self.par_score,
             harm: self.harm,
             harm_limit: self.info.harm_limit,
             tech_debt: self.tech_debt,
@@ -937,7 +953,7 @@ impl ShiftEngine {
         } else if self.queue.len() > self.info.buffer_cap as usize {
             self.status = ShiftStatus::LostBufferOverflow;
         } else if self.spawned >= self.plan.len() && self.queue.is_empty() {
-            self.status = ShiftStatus::Won;
+            self.status = if self.score >= self.par_score { ShiftStatus::Won } else { ShiftStatus::LostBelowPar };
         }
     }
 
@@ -1026,16 +1042,19 @@ impl ShiftEngine {
         self.queue.retain(|q| q.slot != item.slot);
         self.resolved += 1;
         let parsed = &item.parsed;
-        let clean = parsed.is_clean();
-        let unrepairable = is_unrepairable(parsed);
         let meta = self.plan.get(item.slot);
+        // Poison is defined by the generator's oracle, never by what a rule did to the bytes.
+        let poison = meta.is_none_or(|m| m.canonical.is_none());
+        let perfect = !poison
+            && parsed.is_clean()
+            && meta.and_then(|m| m.canonical.as_deref()) == Some(item.cur.as_slice());
         let is_adt = parsed.message_type.starts_with("ADT");
         let patient = meta.map(|m| m.patient.clone()).unwrap_or_default();
 
         let (outcome, ack, delta) = match &res {
             Resolution::Accept => {
                 let ack = build_ack(parsed, AckCode::AA, None);
-                if clean {
+                if perfect {
                     (Outcome::Delivered, ack, SCORE_DELIVERED)
                 } else {
                     (Outcome::Harm, ack, SCORE_HARM)
@@ -1047,12 +1066,12 @@ impl ShiftEngine {
                     None => default_reject_text(parsed).to_string(),
                 };
                 let ack = build_ack(parsed, AckCode::AE, Some(&text));
-                let (o, d) = Self::reject_outcome(clean, unrepairable);
+                let (o, d) = Self::reject_outcome(perfect, poison);
                 (o, ack, d)
             }
             Resolution::Quarantine => {
                 let ack = build_ack(parsed, AckCode::AE, Some("QUARANTINED"));
-                let (o, d) = Self::reject_outcome(clean, unrepairable);
+                let (o, d) = Self::reject_outcome(perfect, poison);
                 (o, ack, d)
             }
         };
@@ -1079,8 +1098,10 @@ impl ShiftEngine {
             Outcome::FalseReject => self.false_rejects += 1,
         }
         self.score += delta;
-        let lat = self.latency_ms();
-        self.latencies.push(lat);
+        if auto {
+            let lat = self.latency_ms();
+            self.latencies.push(lat);
+        }
         self.records.push(ResolvedRecord {
             msg_id: item.id,
             control_id: parsed.control_id.clone(),
@@ -1092,10 +1113,10 @@ impl ShiftEngine {
         Resolved { outcome, ack, delta }
     }
 
-    fn reject_outcome(clean: bool, unrepairable: bool) -> (Outcome, i32) {
-        if clean {
+    fn reject_outcome(perfect: bool, poison: bool) -> (Outcome, i32) {
+        if perfect {
             (Outcome::FalseReject, SCORE_FALSE_REJECT)
-        } else if unrepairable {
+        } else if poison {
             (Outcome::Caught, SCORE_CAUGHT)
         } else {
             (Outcome::Bounced, SCORE_BOUNCED)
@@ -1129,6 +1150,9 @@ impl ShiftEngine {
     pub fn dispatch(&mut self, action: ShiftAction) -> ActionResult {
         if self.status.is_over() {
             return self.deny("The shift is over");
+        }
+        if self.status == ShiftStatus::Paused && !matches!(action, ShiftAction::SetPipelineRules { .. }) {
+            return self.deny("Resume the shift first: only the pipeline can be edited while paused");
         }
         let result = match action {
             ShiftAction::AcceptAA { msg_id } => self.act_resolve(msg_id, Tool::Accept, Resolution::Accept),
@@ -1179,10 +1203,11 @@ impl ShiftEngine {
         };
         // The brush only works on pipes flagged inside free text, so it can't
         // be used to paper over schema drift.
-        let flagged = self.queue[pos]
-            .parsed
-            .diagnostics_with(codes::UNESCAPED_FIELD_SEP)
-            .any(|d| start < d.byte_end.max(d.byte_start + 1) && d.byte_start < end);
+        let flagged = start < end
+            && self.queue[pos]
+                .parsed
+                .diagnostics_with(codes::UNESCAPED_FIELD_SEP)
+                .any(|d| d.byte_start <= start && end <= d.byte_end.max(d.byte_start + 1));
         if !flagged {
             return self.deny("The brush only works on a stray separator flagged inside free text");
         }
@@ -1265,10 +1290,12 @@ impl ShiftEngine {
             r.ok = true;
             return r;
         }
-        let proves = self.queue[pos]
-            .parsed
-            .diagnostics_with(codes::SCHEMA_DRIFT_EXTRA_SEP)
-            .any(|d| start < d.byte_end.max(d.byte_start + 1) && d.byte_start < end);
+        let proves = start < end
+            && end - start <= MAX_RECEIPT_BYTES
+            && self.queue[pos]
+                .parsed
+                .diagnostics_with(codes::SCHEMA_DRIFT_EXTRA_SEP)
+                .any(|d| start < d.byte_end.max(d.byte_start + 1) && d.byte_start < end);
         let t = saturating_u32(self.clock);
         if proves {
             self.trim_unlocked = true;
