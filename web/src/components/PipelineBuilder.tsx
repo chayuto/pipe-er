@@ -12,6 +12,8 @@ interface Props {
   techDebtEnabled: boolean
   /** Returns an error message, or null on success. */
   onDeploy: (rules: PipelineRule[]) => string | null
+  /** Reports the undeployed draft (or null when nothing is pending) so resuming can deploy it. */
+  onDraft: (rules: PipelineRule[] | null) => void
 }
 
 const PALETTE: { label: string; make: () => PipelineRule; kind: PipelineRule['type'] }[] = [
@@ -41,14 +43,23 @@ function sameRules(a: PipelineRule[], b: PipelineRule[]): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDebt, techDebtEnabled, onDeploy }: Props) {
+function clampInt(raw: string, lo: number, hi: number): number {
+  const n = Math.trunc(Number(raw))
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo
+}
+
+export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDebt, techDebtEnabled, onDeploy, onDraft }: Props) {
   const [draft, setDraft] = useState<PipelineRule[]>(deployed)
   const [error, setError] = useState<string | null>(null)
 
   // Re-sync when the engine's pipeline changes underneath us (e.g. shift restart).
-  useEffect(() => setDraft(deployed), [deployed])
+  const deployedKey = JSON.stringify(deployed)
+  useEffect(() => setDraft(deployed), [deployedKey])
 
   const dirty = !sameRules(draft, deployed)
+  const draftKey = JSON.stringify(draft)
+  useEffect(() => onDraft(dirty ? draft : null), [draftKey, dirty])
+  const shown = editable ? draft : deployed
   const move = (i: number, d: number) =>
     setDraft((rs) => {
       const j = i + d
@@ -65,11 +76,12 @@ export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDeb
 
   return (
     <section className="panel" aria-label="Pipeline builder">
-      <h2>Pipeline · {draft.length}/{slots} slots {techDebtEnabled && `· tech debt ${techDebt}`}</h2>
+      <h2>Pipeline · {shown.length}/{slots} slots {techDebtEnabled && `· tech debt ${techDebt}`}</h2>
       {!editable && <div className="empty" style={{ padding: '0 0 6px' }}>Pause (<kbd>Space</kbd>) to edit the pipeline. Patching live messages adds tech debt.</div>}
+      {editable && dirty && <div className="toast bad" role="status">▲ Undeployed changes: press Deploy (resuming will deploy them for you).</div>}
       <ol className="rail">
-        {draft.length === 0 && <li className="empty">Empty. Add blocks below: repairs first, then a route.</li>}
-        {draft.map((r, i) => (
+        {shown.length === 0 && <li className="empty">Empty. Add blocks below: repairs first, then a route.</li>}
+        {shown.map((r, i) => (
           <li key={i} className="block">
             <span className="n">{i + 1}</span>
             <span className="d">{describe(r)}</span>
@@ -77,14 +89,14 @@ export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDeb
               <span className="params">
                 <input aria-label="segment" value={r.segment} maxLength={3} onChange={(e) => patch(i, { ...r, segment: e.target.value.toUpperCase() })} />
                 -
-                <input aria-label="field" type="number" min={1} max={99} value={r.field} onChange={(e) => patch(i, { ...r, field: Number(e.target.value) || 1 })} />
+                <input aria-label="field" type="number" min={1} max={99} value={r.field} onChange={(e) => patch(i, { ...r, field: clampInt(e.target.value, 1, 99) })} />
               </span>
             )}
             {editable && r.type === 'TrimExtraSeparator' && (
               <span className="params">
                 <input aria-label="segment" value={r.segment} maxLength={3} onChange={(e) => patch(i, { ...r, segment: e.target.value.toUpperCase() })} />
                 after
-                <input aria-label="after field" type="number" min={1} max={99} value={r.after_field} onChange={(e) => patch(i, { ...r, after_field: Number(e.target.value) || 1 })} />
+                <input aria-label="after field" type="number" min={1} max={99} value={r.after_field} onChange={(e) => patch(i, { ...r, after_field: clampInt(e.target.value, 1, 99) })} />
               </span>
             )}
             {editable && (

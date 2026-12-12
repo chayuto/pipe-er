@@ -41,7 +41,14 @@ export interface ShiftView {
  * tears them down in order (interval first, then `free`), so a freed handle can
  * never be ticked.
  */
-export function useShift(shiftId: number): ShiftView {
+export type ShiftSpec = { kind: 'campaign'; id: number } | { kind: 'daily'; date: string }
+
+export function specKey(spec: ShiftSpec): string {
+  return spec.kind === 'daily' ? `daily:${spec.date}` : `shift:${spec.id}`
+}
+
+export function useShift(spec: ShiftSpec): ShiftView {
+  const key = specKey(spec)
   const [info, setInfo] = useState<ShiftInfo | null>(null)
   const [snap, setSnap] = useState<TickSnapshot | null>(null)
   const [events, setEvents] = useState<FloorEventView[]>([])
@@ -78,13 +85,20 @@ export function useShift(shiftId: number): ShiftView {
   }, [])
 
   useEffect(() => {
-    const h = new WasmShift(shiftId, randomSeed())
+    const h = spec.kind === 'daily' ? WasmShift.daily(spec.date) : new WasmShift(spec.id, randomSeed())
     handleRef.current = h
     overRef.current = false
     pausedRef.current = false
     hiddenRef.current = document.hidden
-    if (document.hidden) h.pause()
-    setInfo(h.info() as ShiftInfo)
+    const shiftInfo = h.info() as ShiftInfo
+    // Shifts with a pipeline start paused so the player can build it before the first message ages.
+    const startPaused = shiftInfo.unlocked_tools.includes('Pipeline')
+    if (startPaused) {
+      pausedRef.current = true
+      setUserPausedState(true)
+    }
+    if (document.hidden || startPaused) h.pause()
+    setInfo(shiftInfo)
     absorb(h.snapshot() as TickSnapshot)
     setChat(h.chat_log() as ChatMessage[])
     lastRef.current = performance.now()
@@ -116,7 +130,8 @@ export function useShift(shiftId: number): ShiftView {
       handleRef.current = null
       h.free()
     }
-  }, [shiftId, absorb, finishIfOver])
+    // `spec` is identified by `key`; a new run remounts the component anyway.
+  }, [key, absorb, finishIfOver])
 
   const setPaused = useCallback(
     (paused: boolean) => {
@@ -138,7 +153,12 @@ export function useShift(shiftId: number): ShiftView {
     (action: ShiftAction): ActionResult | null => {
       const h = handleRef.current
       if (!h) return null
-      const r = h.dispatch(action) as ActionResult
+      let r: ActionResult
+      try {
+        r = h.dispatch(action) as ActionResult
+      } catch (e) {
+        r = { ok: false, message: e instanceof Error ? e.message : String(e), ack: '', outcome: null, score_delta: 0, tech_debt: 0, events: [], chat: [] }
+      }
       setLastAction(r)
       if (r.chat.length > 0) setChat((prev) => [...prev, ...r.chat])
       if (r.events.length > 0) addEvents(r.events)

@@ -7,6 +7,10 @@ interface Props {
   range: [number, number] | null
   hasSelection: boolean
   onSendReceipt: () => void
+  /** Pause or end of shift: the engine refuses message actions. */
+  disabled: boolean
+  /** Selects the bytes the X-Ray flagged as drift (keyboard-friendly alternative to dragging). */
+  onAutoSelect: (() => void) | null
   /** Closed by default so it never steals the screen; `V` toggles. */
   open: boolean
   onToggle: () => void
@@ -18,7 +22,7 @@ function fmt(ms: number): string {
 }
 
 /** Vendor / CMO pager. "Send Receipt" submits the highlighted bytes as proof. */
-export function VendorChat({ chat, range, hasSelection, onSendReceipt, open, onToggle }: Props) {
+export function VendorChat({ chat, range, hasSelection, onSendReceipt, disabled, onAutoSelect, open, onToggle }: Props) {
   const endRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' })
@@ -46,13 +50,18 @@ export function VendorChat({ chat, range, hasSelection, onSendReceipt, open, onT
           </div>
           <div className="receipt">
             {range ? (
-              <span>Selected bytes {range[0]}–{range[1] - 1} ({range[1] - range[0]} B)</span>
+              <span>Selected bytes {range[0]}–{range[1] - 1} ({range[1] - range[0]} B, max 32)</span>
             ) : (
-              <span className="empty" style={{ padding: 0 }}>Drag across the offending bytes in the X-Ray view, then send the receipt.</span>
+              <span className="empty" style={{ padding: 0 }}>Drag across the offending bytes in the X-Ray view (max 32), or use Select flagged bytes.</span>
             )}
-            <button className="btn primary" disabled={!range || !hasSelection} onClick={onSendReceipt}>
-              Send receipt
-            </button>
+            <span style={{ display: 'flex', gap: 6 }}>
+              {onAutoSelect && (
+                <button className="btn" disabled={disabled} onClick={onAutoSelect}>Select flagged bytes</button>
+              )}
+              <button className="btn primary" disabled={!range || !hasSelection || disabled} onClick={onSendReceipt} title={disabled ? 'Resume the shift to send a receipt' : undefined}>
+                Send receipt
+              </button>
+            </span>
           </div>
         </>
       )}

@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from 'react'
+import { copyText } from '../engine/clipboard'
 import type { ResolvedRecord, ShiftInfo, TickSnapshot } from '../engine/types'
 
 interface Props {
@@ -11,6 +13,9 @@ interface Props {
 }
 
 export function EndCard({ info, snap, records, summary, nextShiftAvailable, onRetry, onNext }: Props) {
+  const [copied, setCopied] = useState<boolean | null>(null)
+  const retryRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => retryRef.current?.focus(), [])
   const won = snap.status === 'Won'
   const why =
     snap.status === 'LostHarm'
@@ -48,9 +53,15 @@ export function EndCard({ info, snap, records, summary, nextShiftAvailable, onRe
           ))}
         </tbody>
       </table>
-      {summary && <div className="ack"><b>{summary}</b></div>}
+      {summary && (
+        <div className="ack">
+          <b>{summary}</b>{' '}
+          <button className="btn" onClick={() => copyText(summary).then(setCopied)}>Copy</button>
+          {copied !== null && <span role="status"> {copied ? '✔ copied' : '✖ copy failed'}</span>}
+        </div>
+      )}
       <div className="btns" style={{ marginTop: 10 }}>
-        <button className="btn primary" onClick={onRetry}>Retry shift</button>
+        <button ref={retryRef} className="btn primary" onClick={onRetry}>Retry shift</button>
         {won && nextShiftAvailable && <button className="btn" onClick={onNext}>Next shift →</button>}
       </div>
     </div>

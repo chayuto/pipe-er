@@ -28,7 +28,7 @@ h2 { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.12em; text-transform: u
 .shift-tabs { display: flex; gap: 4px; }
 
 /* Main grid */
-.main { display: grid; grid-template-columns: 300px minmax(0, 1fr) 320px; gap: 1px; background: var(--line); min-height: 0; }
+.main { display: grid; grid-template-columns: 300px minmax(0, 1fr) 350px; gap: 1px; background: var(--line); min-height: 0; }
 .col { background: var(--bg); min-height: 0; overflow: auto; padding: 10px; position: relative; }
 .col.center { display: flex; flex-direction: column; gap: 10px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; }
@@ -145,3 +145,20 @@ textarea.paste { width: 100%; min-height: 170px; resize: vertical; background: v
 .msg.vendor { border-left: 3px solid var(--mllp); }
 .msg.cmo { border-left: 3px solid var(--harm); }
 .receipt { display: flex; gap: 8px; align-items: center; justify-content: space-between; font: 12px var(--font-mono); }
+
+/* Delimiters + patches + extras */
+.delims { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: 12px; }
+.dl { border: 1px solid var(--line); border-radius: var(--radius); padding: 2px 8px; background: var(--panel-2); }
+.dl .dn { color: var(--text-dim); margin-right: 6px; }
+.dl code { color: var(--delim); font-weight: 700; font-size: 14px; }
+.dl.odd { border-color: var(--ae); }
+.dl.odd code { color: var(--ae); }
+.patches { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+.patches .lbl { color: var(--text-dim); font-size: 12px; }
+.xray .b.sel { background: #3a5a2a; outline: 1px solid var(--aa); }
+.xray.selectable { user-select: none; cursor: text; }
+.debt.warn .v { color: var(--ae); }
+.paused-note { color: var(--ae); }
+
+/* End card floats above the scrolling column so it is always visible */
+.overlay { position: fixed; inset: 64px 0 44px; margin: 0 auto; width: min(900px, 94vw); box-shadow: 0 0 0 100vmax rgb(0 0 0 / 55%); }

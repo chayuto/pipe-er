@@ -176,14 +176,21 @@ export function HospitalFloor({ events, load }: Props) {
     if (!canvas || !wrap) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    reduced.current = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
+    reduced.current = mq.matches
+    const onMq = () => {
+      reduced.current = mq.matches
+    }
+    mq.addEventListener('change', onMq)
     const base = bakeFloorplan()
     let raf = 0
 
     const fit = () => {
-      const scale = Math.max(1, Math.floor(wrap.clientWidth / W))
-      canvas.style.width = `${W * scale}px`
-      canvas.style.height = `${H * scale}px`
+      // Whole *device* pixels per logical pixel, so the pixel art stays crisp at 125%/150% zoom.
+      const dpr = window.devicePixelRatio || 1
+      const scale = Math.max(1, Math.floor((wrap.clientWidth * dpr) / W))
+      canvas.style.width = `${(W * scale) / dpr}px`
+      canvas.style.height = `${(H * scale) / dpr}px`
     }
     fit()
     const ro = new ResizeObserver(fit)
@@ -234,10 +241,10 @@ export function HospitalFloor({ events, load }: Props) {
     return () => {
       cancelAnimationFrame(raf)
       ro.disconnect()
+      mq.removeEventListener('change', onMq)
     }
   }, [])
 
-  const latest = events[0]
   return (
     <div className="floor" ref={wrapRef}>
       <div className="floor-stage">
@@ -247,7 +254,6 @@ export function HospitalFloor({ events, load }: Props) {
         <span className="room-label" style={{ left: '4%', top: '56%' }}>WARDS · ICU</span>
         <span className="room-label" style={{ left: '56%', top: '56%' }}>CMO</span>
       </div>
-      <div className="sr-only" aria-live="polite">{latest ? latest.text : ''}</div>
     </div>
   )
 }

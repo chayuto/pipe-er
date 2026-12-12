@@ -11,17 +11,18 @@ const SHIFT_NAMES: Record<number, string> = {
 interface Props {
   /** Shifts whose UI exists in this build. */
   playable: number[]
-  active: 'shift' | 'sandbox'
+  active: 'shift' | 'sandbox' | 'daily'
   shiftId: number
   onShift: (id: number) => void
   onToggleSandbox: () => void
+  onDaily: () => void
   /** Telemetry cluster (clock, score, harm, buffer, pause...). */
   stats?: ReactNode
   children: ReactNode
 }
 
 /** Top bar + three-column grid + footer. Stateless: the run owns all game state. */
-export function Shell({ playable, active, shiftId, onShift, onToggleSandbox, stats, children }: Props) {
+export function Shell({ playable, active, shiftId, onShift, onToggleSandbox, onDaily, stats, children }: Props) {
   return (
     <div className="shell">
       <header className="topbar">
@@ -34,6 +35,7 @@ export function Shell({ playable, active, shiftId, onShift, onToggleSandbox, sta
                 key={id}
                 className={`btn${active === 'shift' && shiftId === id ? ' on' : ''}`}
                 disabled={!ok}
+                aria-pressed={active === 'shift' && shiftId === id}
                 title={ok ? SHIFT_NAMES[id] : `${SHIFT_NAMES[id]}: coming soon`}
                 onClick={() => onShift(id)}
               >
@@ -41,7 +43,10 @@ export function Shell({ playable, active, shiftId, onShift, onToggleSandbox, sta
               </button>
             )
           })}
-          <button className={`btn${active === 'sandbox' ? ' on' : ''}`} onClick={onToggleSandbox}>
+          <button className={`btn${active === 'daily' ? ' on' : ''}`} aria-pressed={active === 'daily'} onClick={onDaily} title="Same shift for everyone today">
+            Daily
+          </button>
+          <button className={`btn${active === 'sandbox' ? ' on' : ''}`} aria-pressed={active === 'sandbox'} onClick={onToggleSandbox}>
             Sandbox
           </button>
         </nav>
@@ -63,6 +68,9 @@ export function Shell({ playable, active, shiftId, onShift, onToggleSandbox, sta
         <span><kbd>X</kbd> raw/hex</span>
         <span><kbd>J</kbd>/<kbd>K</kbd> select</span>
         <span><kbd>Space</kbd> pause</span>
+        <span><kbd>R</kbd> rules</span>
+        <span><kbd>V</kbd> pager</span>
+        <span><kbd>M</kbd> mute</span>
         <span className="spacer" />
         <span>
           Synthetic data only. HL7® is a registered trademark of Health Level Seven International. Pipe ER is not affiliated with or endorsed by HL7.

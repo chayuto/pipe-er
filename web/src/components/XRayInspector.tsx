@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import type { Diagnostic, ParsedMessage, Severity, TokenSpan } from '../engine/types'
 import { buildSeverityMap, buildTokenIndex, diagnosticsAt } from '../engine/tokenIndex'
 
@@ -14,6 +14,10 @@ interface Props {
   brush?: boolean
   onBrush?: (d: Diagnostic) => void
   emptyText?: string
+  /** Drag to highlight a byte range (the vendor "receipt"). */
+  selectable?: boolean
+  range?: [number, number] | null
+  onRange?: (r: [number, number] | null) => void
 }
 
 function tokenLabel(t: TokenSpan): string {
@@ -55,8 +59,10 @@ function buildLines(p: ParsedMessage): Cell[][] {
   return lines
 }
 
-function XRayInner({ parsed, hex, brush, onBrush, emptyText }: Props) {
+function XRayInner({ parsed, hex, brush, onBrush, emptyText, selectable, range, onRange }: Props) {
   const [hover, setHover] = useState<number | null>(null)
+  const anchor = useRef<number | null>(null)
+  const lastEnd = useRef<number | null>(null)
 
   // Built once per parse; hover lookups are O(1) and never touch WASM.
   const model = useMemo(() => {
@@ -74,6 +80,24 @@ function XRayInner({ parsed, hex, brush, onBrush, emptyText }: Props) {
     const raw = (e.target as HTMLElement).dataset['i']
     const i = raw === undefined ? null : Number(raw)
     setHover((prev) => (prev === i ? prev : i))
+    if (selectable && onRange && anchor.current !== null && i !== null && i !== lastEnd.current) {
+      lastEnd.current = i
+      onRange([Math.min(anchor.current, i), Math.max(anchor.current, i) + 1])
+    }
+  }
+
+  const onDown = (e: React.MouseEvent) => {
+    if (!selectable || !onRange || brush) return
+    const raw = (e.target as HTMLElement).dataset['i']
+    if (raw === undefined) return
+    anchor.current = Number(raw)
+    lastEnd.current = anchor.current
+    onRange([anchor.current, anchor.current + 1])
+  }
+
+  const endDrag = () => {
+    anchor.current = null
+    lastEnd.current = null
   }
 
   const onClick = (e: React.MouseEvent) => {
@@ -103,8 +127,9 @@ function XRayInner({ parsed, hex, brush, onBrush, emptyText }: Props) {
 
   const cls = (c: Cell) => {
     const s = model.sev[c.i] ?? 0
-    return `b ${c.kind}${s > 0 ? ` sev${s}` : ''}`
+    return `b ${c.kind}${s > 0 ? ` sev${s}` : ''}${inRange(c.i) ? ' sel' : ''}`
   }
+  const inRange = (i: number) => (range ? i >= range[0] && i < range[1] : false)
 
   return (
     <div>
@@ -123,9 +148,14 @@ function XRayInner({ parsed, hex, brush, onBrush, emptyText }: Props) {
         ))}
       </div>
       <div
-        className={`xray${brush ? ' brush' : ''}`}
+        className={`xray${brush ? ' brush' : ''}${selectable && !brush ? ' selectable' : ''}`}
         onMouseMove={onMove}
-        onMouseLeave={() => setHover(null)}
+        onMouseDown={onDown}
+        onMouseUp={endDrag}
+        onMouseLeave={() => {
+          setHover(null)
+          endDrag()
+        }}
         onClick={onClick}
         style={{ marginTop: 8 }}
       >
@@ -140,7 +170,7 @@ function XRayInner({ parsed, hex, brush, onBrush, emptyText }: Props) {
                       const i = r * 16 + k
                       const s = model.sev[i] ?? 0
                       return (
-                        <span key={i} data-i={i} className={`b${s > 0 ? ` sev${s}` : ''}`}>
+                        <span key={i} data-i={i} className={`b${s > 0 ? ` sev${s}` : ''}${inRange(i) ? ' sel' : ''}`}>
                           {hex2(b)}{' '}
                         </span>
                       )

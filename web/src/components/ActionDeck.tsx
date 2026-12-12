@@ -1,4 +1,10 @@
-import type { ActionResult, Tool } from '../engine/types'
+import type { ActionResult, PipelineRule, Tool } from '../engine/types'
+
+export interface PatchOption {
+  label: string
+  rule: PipelineRule
+  locked: boolean
+}
 
 interface Props {
   tools: readonly Tool[]
@@ -11,6 +17,10 @@ interface Props {
   onReject: () => void
   onQuarantine: () => void
   onToggleBrush: () => void
+  /** Live quick-patches for the selected message. */
+  patches: PatchOption[]
+  debtCost: number
+  onPatch: (rule: PipelineRule) => void
 }
 
 export function ActionDeck(p: Props) {
@@ -42,6 +52,23 @@ export function ActionDeck(p: Props) {
           </button>
         )}
       </div>
+      {p.patches.length > 0 && (
+        <div className="patches">
+          <span className="lbl">Quick patch{p.debtCost > 0 ? ` (+${p.debtCost} tech debt)` : ''}:</span>
+          {p.patches.map((x) => (
+            <button
+              key={x.label}
+              className="btn"
+              disabled={off || x.locked}
+              title={x.locked ? 'Locked: the vendor denies any change until you send proof' : x.label}
+              onClick={() => p.onPatch(x.rule)}
+            >
+              {x.locked ? '🔒 ' : '⚙ '}
+              {x.label}
+            </button>
+          ))}
+        </div>
+      )}
       {r && (
         <div className="ack">
           <div className={`toast ${r.ok ? (r.outcome === 'Harm' ? 'bad' : 'good') : 'bad'}`}>

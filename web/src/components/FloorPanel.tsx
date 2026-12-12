@@ -1,3 +1,4 @@
+import { HospitalFloor } from './HospitalFloor'
 import type { FloorEventKind, FloorEventView, TickSnapshot } from '../engine/types'
 
 const META: Record<FloorEventKind, { g: string; tone: 'good' | 'bad' | 'warn' }> = {
@@ -20,6 +21,9 @@ interface Props {
 export function FloorPanel({ events, snap }: Props) {
   return (
     <>
+      <div style={{ marginBottom: 10 }}>
+        <HospitalFloor events={events} load={snap ? snap.queue.length / Math.max(1, snap.buffer_cap) : 0} />
+      </div>
       {snap && (
         <section className="panel" style={{ marginBottom: 10 }}>
           <h2>Shift stats</h2>

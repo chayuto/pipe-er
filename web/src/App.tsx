@@ -1,18 +1,23 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ActionDeck } from './components/ActionDeck'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useAudio } from './audio/useAudio'
+import { ActionDeck, type PatchOption } from './components/ActionDeck'
+import { DelimiterView } from './components/DelimiterView'
 import { EndCard } from './components/EndCard'
 import { FloorPanel } from './components/FloorPanel'
+import { PipelineBuilder } from './components/PipelineBuilder'
 import { QueueFeed } from './components/QueueFeed'
 import { SandboxMode } from './components/SandboxMode'
 import { Shell } from './components/Shell'
+import { VendorChat } from './components/VendorChat'
 import { XRayInspector } from './components/XRayInspector'
+import { localDate } from './engine/clipboard'
 import { guardKey } from './engine/keys'
-import type { Diagnostic, ParsedMessage, ShiftAction } from './engine/types'
-import { useShift } from './engine/useShift'
+import type { Diagnostic, ParsedMessage, PipelineRule, ShiftAction } from './engine/types'
+import { useShift, type ShiftSpec } from './engine/useShift'
 import { loadEngine } from './engine/wasm'
 
-/** Shifts whose UI exists in this build (the rest arrive in milestone M3). */
-const PLAYABLE_SHIFTS = [1, 2]
+/** All five shifts are playable. */
+const PLAYABLE_SHIFTS = [1, 2, 3, 4, 5]
 
 function fmtClock(ms: number): string {
   const s = Math.floor(ms / 1000)
@@ -30,7 +35,7 @@ export function App() {
   return <Game />
 }
 
-type Mode = 'shift' | 'sandbox'
+type Mode = 'shift' | 'sandbox' | 'daily'
 
 /** Owns only navigation. Every run is a keyed child, so a restart resets all per-run state at once. */
 function Game() {
@@ -38,6 +43,10 @@ function Game() {
   const [shiftId, setShiftId] = useState(1)
   const [runKey, setRunKey] = useState(0)
   const [hex, setHex] = useState(false)
+  // The Daily seed comes from the player's *local* calendar date, re-read each time Daily is opened
+  // (so a tab left open past midnight does not replay yesterday).
+  const [today, setToday] = useState(() => localDate())
+  const [prevMode, setPrevMode] = useState<Mode>('shift')
 
   const nav = {
     playable: PLAYABLE_SHIFTS,
@@ -47,14 +56,28 @@ function Game() {
       setShiftId(id)
       setRunKey((n) => n + 1)
     },
-    onToggleSandbox: () => setMode((m) => (m === 'sandbox' ? 'shift' : 'sandbox')),
+    onToggleSandbox: () => {
+      if (mode === 'sandbox') {
+        setMode(prevMode)
+      } else {
+        setPrevMode(mode)
+        setMode('sandbox')
+      }
+    },
+    onDaily: () => {
+      setToday(localDate())
+      setMode('daily')
+      setRunKey((n) => n + 1)
+    },
   }
 
   if (mode === 'sandbox') return <SandboxRun nav={nav} hex={hex} onHex={setHex} />
+  const spec: ShiftSpec = mode === 'daily' ? { kind: 'daily', date: today } : { kind: 'campaign', id: shiftId }
   return (
     <ShiftRun
-      key={`${shiftId}:${runKey}`}
-      shiftId={shiftId}
+      key={`${mode}:${shiftId}:${runKey}`}
+      spec={spec}
+      mode={mode}
       nav={nav}
       hex={hex}
       onHex={setHex}
@@ -72,13 +95,14 @@ interface Nav {
   shiftId: number
   onShift: (id: number) => void
   onToggleSandbox: () => void
+  onDaily: () => void
 }
 
 function SandboxRun({ nav, hex, onHex }: { nav: Nav; hex: boolean; onHex: (h: boolean) => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = guardKey(e)
-      if (k === 'x') {
+      if (k === 'x' && !e.repeat) {
         e.preventDefault()
         onHex(!hex)
       }
@@ -101,7 +125,8 @@ function SandboxRun({ nav, hex, onHex }: { nav: Nav; hex: boolean; onHex: (h: bo
 }
 
 interface RunProps {
-  shiftId: number
+  spec: ShiftSpec
+  mode: Mode
   nav: Nav
   hex: boolean
   onHex: (h: boolean) => void
@@ -109,30 +134,35 @@ interface RunProps {
   onNext: () => void
 }
 
-function ShiftRun({ shiftId, nav, hex, onHex, onRetry, onNext }: RunProps) {
-  const view = useShift(shiftId)
+function ShiftRun({ spec, mode, nav, hex, onHex, onRetry, onNext }: RunProps) {
+  const view = useShift(spec)
+  const audio = useAudio()
   const { snap, info, message, revision, dispatch } = view
-  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [pickedId, setPickedId] = useState<number | null>(null)
   const [parsed, setParsed] = useState<ParsedMessage | null>(null)
   const [inspected, setInspected] = useState<ReadonlySet<number>>(new Set())
   const [brush, setBrush] = useState(false)
   const [firstAction, setFirstAction] = useState(true)
+  const [showRules, setShowRules] = useState(true)
+  const [chatOpen, setChatOpen] = useState(true)
+  const [range, setRange] = useState<[number, number] | null>(null)
+  const pendingRules = useRef<PipelineRule[] | null>(null)
 
   const over = snap ? snap.status !== 'Running' && snap.status !== 'Paused' : false
   const queue = useMemo(() => snap?.queue ?? [], [snap])
-  const tools = info?.unlocked_tools ?? []
+  const tools = useMemo(() => info?.unlocked_tools ?? [], [info])
+  const hasPipeline = tools.includes('Pipeline')
+  const hasVendor = tools.includes('VendorChat') && (info?.vendor_gate ?? false)
+  const shiftId = spec.kind === 'campaign' ? spec.id : 0
 
-  // Keep a valid selection: default to the oldest message.
-  useEffect(() => {
-    if (queue.length === 0) {
-      if (selectedId !== null) setSelectedId(null)
-    } else if (selectedId === null || !queue.some((q) => q.id === selectedId)) {
-      setSelectedId(queue[0]?.id ?? null)
-    }
-  }, [queue, selectedId])
+  // The selection is derived, so after an action focus never lands on a disabled button:
+  // if the picked message is gone, fall back to the oldest one.
+  const selectedId = pickedId !== null && queue.some((q) => q.id === pickedId) ? pickedId : (queue[0]?.id ?? null)
+  const setSelectedId = setPickedId
 
   // One WASM call per selection or repair, never per hover/tick.
   useEffect(() => {
+    setRange(null)
     if (selectedId === null) {
       setParsed(null)
       return
@@ -141,15 +171,45 @@ function ShiftRun({ shiftId, nav, hex, onHex, onRetry, onNext }: RunProps) {
     setInspected((prev) => (prev.has(selectedId) ? prev : new Set(prev).add(selectedId)))
   }, [selectedId, revision, message])
 
+  // --- audio -------------------------------------------------------------
+  const { play } = audio
+  const lastLevel = useRef(0)
+  const lastHarm = useRef(0)
+  const lastChat = useRef(0)
+  useEffect(() => {
+    if (!snap) return
+    const ratio = snap.queue.length / Math.max(1, snap.buffer_cap)
+    // Hysteresis: the level only drops once the queue is 10% below its threshold, so a queue
+    // hovering around 90% does not re-trigger the alarm every few seconds.
+    const up = ratio >= 0.9 ? 2 : ratio >= 0.7 ? 1 : 0
+    const down = ratio >= 0.8 ? 2 : ratio >= 0.6 ? 1 : 0
+    if (up > lastLevel.current) {
+      if (snap.status === 'Running') play(up === 2 ? 'alarm-high' : 'alarm-medium')
+      lastLevel.current = up
+    } else if (down < lastLevel.current) {
+      lastLevel.current = down
+    }
+    if (snap.harm > lastHarm.current) play('alarm-high')
+    lastHarm.current = snap.harm
+  }, [snap, play])
+  useEffect(() => {
+    if (view.chat.length > lastChat.current && view.chat.length > 0) play('pager')
+    lastChat.current = view.chat.length
+  }, [view.chat.length, play])
+
   const act = useCallback(
     (a: ShiftAction) => {
       const r = dispatch(a)
       if (r?.ok) {
         setFirstAction(false)
-        if (a.type === 'AcceptAA' || a.type === 'RejectAE' || a.type === 'Quarantine') setSelectedId(null)
+        if (a.type === 'AcceptAA') play('stamp')
+        else if (a.type === 'RejectAE') play('lever')
+        else if (a.type === 'Quarantine') play('chute')
+        else play('tick')
       }
+      return r
     },
-    [dispatch],
+    [dispatch, play],
   )
 
   const acceptSel = () => selectedId !== null && act({ type: 'AcceptAA', msg_id: selectedId })
@@ -162,6 +222,59 @@ function ShiftRun({ shiftId, nav, hex, onHex, onRetry, onNext }: RunProps) {
     },
     [act, selectedId],
   )
+
+  const onPatch = useCallback(
+    (rule: PipelineRule) => {
+      if (selectedId !== null) act({ type: 'ApplyPatch', msg_id: selectedId, rule })
+    },
+    [act, selectedId],
+  )
+
+  const sendReceipt = useCallback(() => {
+    if (selectedId === null || !range) return
+    const r = act({ type: 'SendVendorReceipt', msg_id: selectedId, byte_start: range[0], byte_end: range[1] })
+    if (r?.ok) setRange(null)
+  }, [act, selectedId, range])
+
+  const deploy = useCallback(
+    (rules: PipelineRule[]): string | null => {
+      const r = act({ type: 'SetPipelineRules', rules })
+      return r?.ok ? null : (r?.message ?? 'The engine is not ready')
+    },
+    [act],
+  )
+
+  /** Pause/resume. Resuming first deploys any pipeline the player built but forgot to deploy. */
+  const togglePause = () => {
+    if (view.userPaused && pendingRules.current) {
+      if (deploy(pendingRules.current) !== null) return
+    }
+    view.setPaused(!view.userPaused)
+  }
+
+  const autoSelectDrift = useMemo(() => {
+    const d = parsed?.diagnostics.find((x) => x.code === 'SCHEMA_DRIFT_EXTRA_SEP')
+    return d ? () => setRange([d.byte_start, Math.max(d.byte_end, d.byte_start + 1)]) : null
+  }, [parsed])
+
+  const patches = useMemo<PatchOption[]>(() => {
+    if (!parsed || !info || !(hasPipeline || tools.includes('Normalize'))) return []
+    const has = (c: string) => parsed.diagnostics.some((d) => d.code === c)
+    const out: PatchOption[] = []
+    if (has('NON_STANDARD_DELIMITER')) out.push({ label: 'Normalize delimiters', rule: { type: 'NormalizeMshDelimiters' }, locked: false })
+    if (hasPipeline) {
+      if (has('UNESCAPED_FIELD_SEP')) out.push({ label: 'Escape OBX-5', rule: { type: 'EscapeFreeTextField', segment: 'OBX', field: 5 }, locked: false })
+      if (has('INVALID_ASCII_BYTE')) out.push({ label: 'Win-1252 → ASCII', rule: { type: 'TranscodeWin1252ToAscii' }, locked: false })
+      if (has('SCHEMA_DRIFT_EXTRA_SEP')) {
+        out.push({
+          label: 'Trim extra pipe',
+          rule: { type: 'TrimExtraSeparator', segment: 'PV1', after_field: 2 },
+          locked: info.vendor_gate && !(snap?.trim_unlocked ?? false),
+        })
+      }
+    }
+    return out
+  }, [parsed, info, hasPipeline, tools, snap?.trim_unlocked])
 
   // Global keyboard: capture phase, ignored inside editable fields.
   useEffect(() => {
@@ -179,11 +292,17 @@ function ShiftRun({ shiftId, nav, hex, onHex, onRetry, onNext }: RunProps) {
         onHex(!hex)
         return
       }
+      if (e.repeat) return // holding a key must not stamp a whole queue (or flip toggles)
+      if (k === 'm') {
+        audio.toggleMute()
+        return
+      }
+      if (k === 'v' && hasVendor) setChatOpen((o) => !o)
+      else if (k === 'r' && hasPipeline) setShowRules((o) => !o)
       if (over) return
-      if (k === ' ') view.setPaused(!view.userPaused)
+      if (k === ' ') togglePause()
       else if (k === 'j' || k === 'ArrowDown') move(1)
       else if (k === 'k' || k === 'ArrowUp') move(-1)
-      else if (e.repeat) return // holding a key must not stamp a whole queue
       else if (k === 'a' && tools.includes('Accept')) acceptSel()
       else if (k === 'e' && tools.includes('Reject')) rejectSel()
       else if (k === 'q' && tools.includes('Quarantine')) quarantineSel()
@@ -195,6 +314,7 @@ function ShiftRun({ shiftId, nav, hex, onHex, onRetry, onNext }: RunProps) {
 
   const harmPips = snap ? '●'.repeat(snap.harm) + '○'.repeat(Math.max(0, snap.harm_limit - snap.harm)) : ''
   const bufferWarn = snap ? snap.queue.length >= snap.buffer_cap - 1 : false
+  const debtWarn = snap ? snap.tech_debt >= 60 : false
 
   const stats =
     snap && info ? (
@@ -204,15 +324,25 @@ function ShiftRun({ shiftId, nav, hex, onHex, onRetry, onNext }: RunProps) {
         <div className="stat" title={`Par ${snap.par_score}`}><span className="k">Score</span><span className="v">{snap.score}</span></div>
         <div className="stat" title="Harm: bad data accepted"><span className="k">Harm</span><span className={`v pips${snap.harm > 0 ? ' bad' : ''}`}>{harmPips}</span></div>
         <div className="stat" title="Queue buffer"><span className="k">Buffer</span><span className={`v${bufferWarn ? ' warn' : ''}`}>{snap.queue.length}/{snap.buffer_cap}{bufferWarn ? ' ▲' : ''}</span></div>
+        {info.tech_debt_enabled && (
+          <div className={`stat debt${debtWarn ? ' warn' : ''}`} title="Tech debt: live patches slow the parser at 60+">
+            <span className="k">Debt</span><span className="v">{snap.tech_debt}{debtWarn ? ' ▲ stutter' : ''}</span>
+          </div>
+        )}
         <div className="stat"><span className="k">P99</span><span className="v">{snap.p99_ms}ms</span></div>
-        <button className={`btn${view.userPaused ? ' on' : ''}`} disabled={over} onClick={() => view.setPaused(!view.userPaused)}>
+        <button className="btn" onClick={audio.toggleMute} aria-pressed={audio.muted} aria-label="Mute" title="Mute (M)">
+          {audio.muted ? '🔇' : '🔊'}
+        </button>
+        <button className={`btn${view.userPaused ? ' on' : ''}`} disabled={over} onClick={togglePause}>
           {view.userPaused ? '▶ Resume' : '❚❚ Pause'}
         </button>
       </>
     ) : null
 
+  const editableRules = view.userPaused || (snap?.clock_ms ?? 1) === 0
+
   return (
-    <Shell {...nav} active="shift" stats={stats}>
+    <Shell {...nav} active={mode} stats={stats}>
       <div className="col">
         {snap && (
           <QueueFeed queue={queue} bufferCap={snap.buffer_cap} selectedId={selectedId} inspected={inspected} onSelect={setSelectedId} />
@@ -223,11 +353,26 @@ function ShiftRun({ shiftId, nav, hex, onHex, onRetry, onNext }: RunProps) {
         {info && (
           <div className="empty" style={{ padding: 0 }}>
             {info.name}: {info.scenario}
-            {view.userPaused ? '  — PAUSED: inspect freely, resume (Space) to act' : ''}
+            {view.userPaused && (
+              <span className="paused-note">
+                {hasPipeline && (snap?.clock_ms ?? 0) === 0
+                  ? '  — PAUSED: build your pipeline, Deploy it, then press Space to start'
+                  : '  — PAUSED: inspect freely, resume (Space) to act'}
+              </span>
+            )}
           </div>
         )}
         <div className="panel">
-          <XRayInspector parsed={parsed} hex={hex} brush={brush} onBrush={onBrush} />
+          {parsed && tools.includes('Normalize') && <DelimiterView delimiters={parsed.delimiters} />}
+          <XRayInspector
+            parsed={parsed}
+            hex={hex}
+            brush={brush}
+            onBrush={onBrush}
+            selectable={hasVendor}
+            range={range}
+            onRange={setRange}
+          />
         </div>
         <ActionDeck
           tools={tools}
@@ -240,14 +385,48 @@ function ShiftRun({ shiftId, nav, hex, onHex, onRetry, onNext }: RunProps) {
           onReject={rejectSel}
           onQuarantine={quarantineSel}
           onToggleBrush={() => setBrush((b) => !b)}
+          patches={patches}
+          debtCost={info?.tech_debt_enabled ? 15 : 0}
+          onPatch={onPatch}
         />
+        {hasVendor && (
+          <VendorChat
+            chat={view.chat}
+            range={range}
+            hasSelection={selectedId !== null}
+            onSendReceipt={sendReceipt}
+            disabled={over || view.userPaused}
+            onAutoSelect={autoSelectDrift}
+            open={chatOpen}
+            onToggle={() => setChatOpen((o) => !o)}
+          />
+        )}
+        {hasPipeline && snap && info && (
+          <>
+            <div hidden={!showRules}>
+            <PipelineBuilder
+              deployed={snap.rules}
+              slots={info.rule_slots}
+              editable={editableRules && !over}
+              trimLocked={info.vendor_gate && !snap.trim_unlocked}
+              techDebt={snap.tech_debt}
+              techDebtEnabled={info.tech_debt_enabled}
+              onDeploy={deploy}
+              onDraft={(r) => {
+                pendingRules.current = r
+              }}
+            />
+            </div>
+            {!showRules && <button className="btn" onClick={() => setShowRules(true)}>Show pipeline <kbd>R</kbd></button>}
+          </>
+        )}
         {over && snap && info && (
           <EndCard
             info={info}
             snap={snap}
             records={view.records}
             summary={view.summary}
-            nextShiftAvailable={nav.playable.includes(shiftId + 1)}
+            nextShiftAvailable={mode === 'shift' && nav.playable.includes(shiftId + 1)}
             onRetry={onRetry}
             onNext={onNext}
           />
