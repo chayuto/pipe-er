@@ -159,6 +159,12 @@ pub fn apply_rule(bytes: &[u8], rule: JsValue) -> Result<Vec<u8>, JsValue> {
     Ok(hl7_core::apply_rule(bytes, &rule))
 }
 
+/// Deterministically pseudonymize patient identifiers (`PID-3/5/7/11/13/19`).
+#[wasm_bindgen]
+pub fn scrub_phi(bytes: &[u8]) -> Vec<u8> {
+    hl7_core::scrub_phi(bytes)
+}
+
 /// Handle to one running shift.
 #[wasm_bindgen]
 pub struct WasmShift {

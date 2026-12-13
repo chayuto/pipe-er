@@ -18,6 +18,7 @@ pub mod generator;
 pub mod parser;
 pub mod prng;
 pub mod rules;
+pub mod scrubber;
 pub mod shift;
 pub mod types;
 
@@ -26,6 +27,7 @@ pub use generator::BugKind;
 pub use parser::parse;
 pub use prng::{daily_seed, SplitMix64};
 pub use rules::{apply_rule, sanitize_span, PipelineRule, RouteAction, RouteCondition, RuleKind};
+pub use scrubber::scrub_phi;
 pub use shift::{
     shift_catalog, shift_info, ActionResult, ChatMessage, FloorEvent, FloorEventKind, Outcome, QueueItem,
     ResolvedRecord, ShiftAction, ShiftEngine, ShiftInfo, ShiftStatus, TickSnapshot, Tool,
