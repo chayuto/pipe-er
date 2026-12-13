@@ -8,6 +8,7 @@ import { FloorPanel } from './components/FloorPanel'
 import { HelpModal } from './components/HelpModal'
 import { OnboardingTip } from './components/OnboardingTip'
 import { PipelineBuilder } from './components/PipelineBuilder'
+import type { ActionPulse } from './components/HospitalFloor'
 import { QueueFeed } from './components/QueueFeed'
 import { SandboxMode } from './components/SandboxMode'
 import { Shell } from './components/Shell'
@@ -391,6 +392,14 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
   const [range, setRange] = useState<[number, number] | null>(null)
   const [personalBest, setPersonalBest] = useState<PersonalBestInfo | null>(null)
   const [deployError, setDeployError] = useState<string | null>(null)
+  const [triageStreak, setTriageStreak] = useState(0)
+  const [lastActionType, setLastActionType] = useState<string | null>(null)
+  const [actionPulse, setActionPulse] = useState<ActionPulse | null>(null)
+  const [pressedKey, setPressedKey] = useState<string | null>(null)
+  const [patchedBytes, setPatchedBytes] = useState<ReadonlySet<number> | null>(null)
+  const [deskStamp, setDeskStamp] = useState<{ seq: number; label: string; tone: string } | null>(null)
+  const patchSnapshotRef = useRef<{ msgId: number; bytes: number[] } | null>(null)
+  const streakRef = useRef(0)
   const pendingRules = useRef<PipelineRule[] | null>(null)
   const recordedRef = useRef(false)
   const progressRef = useRef(progress)
@@ -418,9 +427,47 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
       setParsed(null)
       return
     }
-    setParsed(message(selectedId))
+    const nextParsed = message(selectedId)
+    setParsed(nextParsed)
     setInspected((prev) => (prev.has(selectedId) ? prev : new Set(prev).add(selectedId)))
+
+    const prevSnap = patchSnapshotRef.current
+    if (prevSnap && prevSnap.msgId === selectedId && nextParsed) {
+      patchSnapshotRef.current = null
+      const before = prevSnap.bytes
+      const after = nextParsed.raw_hex
+      let diffStart = 0
+      while (diffStart < before.length && diffStart < after.length && before[diffStart] === after[diffStart]) {
+        diffStart++
+      }
+      if (diffStart < after.length || diffStart < before.length) {
+        let suf = 0
+        while (
+          suf < before.length - diffStart &&
+          suf < after.length - diffStart &&
+          before[before.length - 1 - suf] === after[after.length - 1 - suf]
+        ) {
+          suf++
+        }
+        const diffEnd = Math.max(diffStart + 1, after.length - suf)
+        const set = new Set<number>()
+        for (let i = diffStart; i < Math.min(after.length, diffEnd); i++) set.add(i)
+        setPatchedBytes(set)
+      }
+    }
   }, [selectedId, revision, message])
+
+  useEffect(() => {
+    if (!patchedBytes) return
+    const id = window.setTimeout(() => setPatchedBytes(null), 580)
+    return () => window.clearTimeout(id)
+  }, [patchedBytes])
+
+  useEffect(() => {
+    if (!deskStamp) return
+    const id = window.setTimeout(() => setDeskStamp(null), 460)
+    return () => window.clearTimeout(id)
+  }, [deskStamp])
 
   // --- audio -------------------------------------------------------------
   const { play } = audio
@@ -453,9 +500,49 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
       const r = dispatch(a)
       if (r?.ok) {
         setFirstAction(false)
-        if (a.type === 'AcceptAA') play('stamp')
+        setLastActionType(a.type)
+        let nextStreak = streakRef.current
+        if (r.outcome === 'Delivered' || r.outcome === 'Caught') {
+          nextStreak += 1
+        } else if (r.outcome === 'Harm' || r.outcome === 'Bounced' || r.outcome === 'FalseReject') {
+          nextStreak = 0
+        }
+        if (nextStreak !== streakRef.current) {
+          streakRef.current = nextStreak
+          setTriageStreak(nextStreak)
+        }
+        if (r.outcome) {
+          setActionPulse((prev) => ({
+            seq: (prev?.seq ?? 0) + 1,
+            ok: r.ok,
+            outcome: r.outcome,
+            actionType: a.type,
+          }))
+          const tone =
+            r.outcome === 'Delivered'
+              ? 'aa'
+              : r.outcome === 'Harm'
+                ? 'harm'
+                : r.outcome === 'Caught' && a.type === 'RejectAR'
+                  ? 'ar'
+                  : r.outcome === 'Caught' && a.type === 'Quarantine'
+                    ? 'q'
+                    : 'ae'
+          const label =
+            r.outcome === 'Delivered'
+              ? '✓ ACCEPTED · AA'
+              : r.outcome === 'Harm'
+                ? '✕ HARM LEAK'
+                : r.outcome === 'Caught' && a.type === 'RejectAR'
+                  ? '✕ DEAD-LETTER · AR'
+                  : r.outcome === 'Caught' && a.type === 'Quarantine'
+                    ? '⛨ QUARANTINED · Q'
+                    : `↺ ${r.outcome.toUpperCase()}`
+          setDeskStamp({ seq: (prevSeqRef.current += 1), label, tone })
+        }
+        if (a.type === 'AcceptAA') play('stamp', { streak: nextStreak >= 2 })
         else if (a.type === 'RejectAE') play('lever')
-        else if (a.type === 'Quarantine') play('chute')
+        else if (a.type === 'Quarantine' || a.type === 'RejectAR') play('chute')
         else play('tick')
       }
       return r
@@ -473,16 +560,24 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
 
   const onBrush = useCallback(
     (d: Diagnostic) => {
-      if (selectedId !== null) act({ type: 'SanitizeSpan', msg_id: selectedId, byte_start: d.byte_start, byte_end: d.byte_end })
+      if (selectedId !== null && parsed) {
+        patchSnapshotRef.current = { msgId: selectedId, bytes: parsed.raw_hex }
+        const r = act({ type: 'SanitizeSpan', msg_id: selectedId, byte_start: d.byte_start, byte_end: d.byte_end })
+        if (!r?.ok) patchSnapshotRef.current = null
+      }
     },
-    [act, selectedId],
+    [act, selectedId, parsed],
   )
 
   const onPatch = useCallback(
     (rule: PipelineRule) => {
-      if (selectedId !== null) act({ type: 'ApplyPatch', msg_id: selectedId, rule })
+      if (selectedId !== null && parsed) {
+        patchSnapshotRef.current = { msgId: selectedId, bytes: parsed.raw_hex }
+        const r = act({ type: 'ApplyPatch', msg_id: selectedId, rule })
+        if (!r?.ok) patchSnapshotRef.current = null
+      }
     },
-    [act, selectedId],
+    [act, selectedId, parsed],
   )
 
   const sendReceipt = useCallback(() => {
@@ -613,23 +708,40 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
     if (k === ' ') togglePause()
     else if (k === 'j' || k === 'ArrowDown') move(1)
     else if (k === 'k' || k === 'ArrowUp') move(-1)
-    else if (k === 'a' && tools.includes('Accept')) acceptSel()
-    else if (k === 'e' && tools.includes('Reject')) rejectSel()
-    else if (k === 'q' && tools.includes('Quarantine')) quarantineSel()
-    else if (k === 'd' && tools.includes('Quarantine')) deadLetterSel()
-    else if (k === 's' && !view.userPaused && tools.includes('Sanitizer')) setBrush((b) => !b)
+    else if (k === 'a' && tools.includes('Accept')) { setPressedKey('a'); acceptSel() }
+    else if (k === 'e' && tools.includes('Reject')) { setPressedKey('e'); rejectSel() }
+    else if (k === 'q' && tools.includes('Quarantine')) { setPressedKey('q'); quarantineSel() }
+    else if (k === 'd' && tools.includes('Quarantine')) { setPressedKey('d'); deadLetterSel() }
+    else if (k === 's' && !view.userPaused && tools.includes('Sanitizer')) { setPressedKey('s'); setBrush((b) => !b) }
   }
+  const prevSeqRef = useRef(0)
   const keyHandlerRef = useRef(onKeyDown)
   keyHandlerRef.current = onKeyDown
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => keyHandlerRef.current(e)
+    const onKeyUp = () => setPressedKey(null)
     window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
+    window.addEventListener('keyup', onKeyUp, true)
+    window.addEventListener('blur', onKeyUp)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('keyup', onKeyUp, true)
+      window.removeEventListener('blur', onKeyUp)
+    }
   }, [])
 
   const harmPips = snap ? '●'.repeat(snap.harm) + '○'.repeat(Math.max(0, snap.harm_limit - snap.harm)) : ''
   const bufferWarn = snap ? snap.queue.length >= snap.buffer_cap - 1 : false
   const debtWarn = snap ? snap.tech_debt >= 60 : false
+  const harmDanger = snap ? snap.harm >= Math.max(1, snap.harm_limit - 1) && snap.harm > 0 : false
+  const shellAlert: 'normal' | 'warn' | 'danger' =
+    snap?.status === 'Running'
+      ? harmDanger || (snap ? snap.queue.length >= snap.buffer_cap : false)
+        ? 'danger'
+        : bufferWarn
+          ? 'warn'
+          : 'normal'
+      : 'normal'
 
   const stats =
     snap && info ? (
@@ -668,7 +780,7 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
     !over
 
   return (
-    <Shell {...nav} active={spec.kind === 'campaign' ? 'shift' : spec.kind} stats={stats}>
+    <Shell {...nav} active={spec.kind === 'campaign' ? 'shift' : spec.kind} stats={stats} alertTone={shellAlert}>
       <div className="col">
         {snap && (
           <QueueFeed queue={queue} bufferCap={snap.buffer_cap} selectedId={selectedId} inspected={inspected} onSelect={setSelectedId} />
@@ -695,7 +807,12 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
             onDismiss={() => onProgress(dismissOnboarding(progressRef.current))}
           />
         )}
-        <div className="panel">
+        <div className="panel xray-panel">
+          {deskStamp && (
+            <div key={deskStamp.seq} className={`routing-stamp ${deskStamp.tone}`} data-testid="xray-stamp" aria-hidden="true">
+              {deskStamp.label}
+            </div>
+          )}
           {parsed && tools.includes('Normalize') && <DelimiterView delimiters={parsed.delimiters} />}
           <XRayInspector
             parsed={parsed}
@@ -706,6 +823,7 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
             range={range}
             onRange={setRange}
             onTokenHover={handleTokenHover}
+            patchedBytes={patchedBytes}
           />
         </div>
         <ActionDeck
@@ -716,6 +834,9 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
           firstAction={firstAction}
           lastAction={view.lastAction}
           actionSeq={view.actionSeq}
+          lastActionType={lastActionType}
+          pressedKey={pressedKey}
+          streak={triageStreak}
           onAccept={acceptSel}
           onReject={rejectSel}
           onQuarantine={quarantineSel}
@@ -781,7 +902,7 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
       </div>
 
       <div className="col">
-        <FloorPanel events={view.events} snap={snap} />
+        <FloorPanel events={view.events} snap={snap} actionPulse={actionPulse} />
       </div>
     </Shell>
   )

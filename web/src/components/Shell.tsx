@@ -27,11 +27,12 @@ interface Props {
   onToggleDemo?: () => void
   /** Telemetry cluster (clock, score, harm, buffer, pause...). */
   stats?: ReactNode
+  alertTone?: 'normal' | 'warn' | 'danger'
   children: ReactNode
 }
 
 /** Top bar + three-column grid + footer. Stateless: the run owns all game state. */
-export function Shell({ playable, active, shiftId, onShift, onToggleSandbox, onDaily, onEndless, progress, helpOpen, onToggleHelp, demoOpen: controlledDemo, onToggleDemo, stats, children }: Props) {
+export function Shell({ playable, active, shiftId, onShift, onToggleSandbox, onDaily, onEndless, progress, helpOpen, onToggleHelp, demoOpen: controlledDemo, onToggleDemo, stats, alertTone = 'normal', children }: Props) {
   const [localDemo, setLocalDemo] = useState(false)
   const [copiedLink, setCopiedLink] = useState<boolean | null>(null)
   const demoOpen = controlledDemo ?? localDemo
@@ -41,6 +42,11 @@ export function Shell({ playable, active, shiftId, onShift, onToggleSandbox, onD
 
   return (
     <div className="shell" data-testid="shell">
+      <div
+        className="crisis-perimeter-frame"
+        data-level={alertTone === 'warn' ? 'medium' : alertTone === 'danger' ? 'high' : 'none'}
+        aria-hidden="true"
+      />
       <header className="topbar">
         <div className="brand">PIPE<span>·</span>ER</div>
         <nav className="shift-tabs" aria-label="Shifts">

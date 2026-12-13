@@ -32,12 +32,12 @@ export function useAudio() {
     }
   }, [])
 
-  const play = useCallback((cue: Cue) => {
+  const play = useCallback((cue: Cue, opts?: { streak?: boolean }) => {
     const bus = engine.bus()
     if (!bus || engine.isMuted()) return
     try {
       switch (cue) {
-        case 'stamp': return stamp(bus)
+        case 'stamp': return stamp(bus, Boolean(opts?.streak))
         case 'lever': return lever(bus)
         case 'chute': return chute(bus)
         case 'tick': {

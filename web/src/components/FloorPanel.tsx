@@ -1,4 +1,4 @@
-import { HospitalFloor } from './HospitalFloor'
+import { HospitalFloor, type ActionPulse } from './HospitalFloor'
 import type { FloorEventKind, FloorEventView, TickSnapshot } from '../engine/types'
 
 const META: Record<FloorEventKind, { g: string; tone: 'good' | 'bad' | 'warn' }> = {
@@ -16,14 +16,20 @@ const META: Record<FloorEventKind, { g: string; tone: 'good' | 'bad' | 'warn' }>
 interface Props {
   events: FloorEventView[]
   snap: TickSnapshot | null
+  actionPulse?: ActionPulse | null
 }
 
-/** Text feed of what the hospital is experiencing (the canvas floor arrives in M3). */
-export function FloorPanel({ events, snap }: Props) {
+/** Text feed + live pixel monitor of what the hospital is experiencing. */
+export function FloorPanel({ events, snap, actionPulse }: Props) {
   return (
     <>
       <div style={{ marginBottom: 10 }}>
-        <HospitalFloor events={events} load={snap ? snap.queue.length / Math.max(1, snap.buffer_cap) : 0} />
+        <HospitalFloor
+          events={events}
+          load={snap ? snap.queue.length / Math.max(1, snap.buffer_cap) : 0}
+          running={snap?.status === 'Running'}
+          actionPulse={actionPulse}
+        />
       </div>
       {snap && (
         <section className="panel" data-testid="shift-stats" style={{ marginBottom: 10 }}>

@@ -21,6 +21,8 @@ interface Props {
   range?: [number, number] | null
   onRange?: (r: [number, number] | null) => void
   onTokenHover?: () => void
+  /** Byte offsets recently repaired (shows non-shifting phosphor sweep). */
+  patchedBytes?: ReadonlySet<number> | null
 }
 
 function tokenLabel(t: TokenSpan): string {
@@ -64,7 +66,7 @@ function buildLines(p: ParsedMessage, limit: number): Cell[][] {
   return lines
 }
 
-function XRayInner({ parsed, hex, brush, onBrush, emptyText, selectable, range, onRange, onTokenHover }: Props) {
+function XRayInner({ parsed, hex, brush, onBrush, emptyText, selectable, range, onRange, onTokenHover, patchedBytes }: Props) {
   const [hover, setHover] = useState<number | null>(null)
   const anchor = useRef<number | null>(null)
   const lastEnd = useRef<number | null>(null)
@@ -151,7 +153,7 @@ function XRayInner({ parsed, hex, brush, onBrush, emptyText, selectable, range, 
         </span>
       </div>
       <div className="ribbon" data-testid="xray-ribbon" aria-live="off">
-        <span className="lbl">{ribbon}</span>
+        <span className={hover !== null ? 'lbl' : 'lbl-idle'}>{ribbon}</span>
         {ribbonDiags.map((d) => (
           <div key={d.code + d.byte_start}>
             {GLYPH[d.severity]} {d.summary}
@@ -182,7 +184,12 @@ function XRayInner({ parsed, hex, brush, onBrush, emptyText, selectable, range, 
                       const i = r * 16 + k
                       const s = model.sev[i] ?? 0
                       return (
-                        <span key={i} data-i={i} className={`b${s > 0 ? ` sev${s}` : ''}${inRange(i) ? ' sel' : ''}`}>
+                        <span
+                          key={i}
+                          data-i={i}
+                          data-patched={patchedBytes?.has(i) ? 'true' : undefined}
+                          className={`b byte-token${s > 0 ? ` sev${s}` : ''}${inRange(i) ? ' sel' : ''}`}
+                        >
                           {hex2(b)}{' '}
                         </span>
                       )
@@ -195,7 +202,7 @@ function XRayInner({ parsed, hex, brush, onBrush, emptyText, selectable, range, 
           : model.lines.map((line, li) => (
               <div className="line" key={li}>
                 {line.map((c) => (
-                  <span key={c.i} data-i={c.i} className={cls(c)}>
+                  <span key={c.i} data-i={c.i} data-patched={patchedBytes?.has(c.i) ? 'true' : undefined} className={`${cls(c)} byte-token`}>
                     {c.kind === 'mllp' || c.kind === 'hi' ? `[${c.text}]` : c.text}
                   </span>
                 ))}

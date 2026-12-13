@@ -1156,4 +1156,44 @@ test.describe('Pipe ER QA Matrix', () => {
     await expect(page.getByTestId('puzzle-error')).toBeVisible()
     expect(errors).toEqual([])
   })
+
+  test('Visual upgrade: 192x128 DPR-locked CRT diorama, stamp slam, triage streak & hybrid pipeline conduit', async ({ page }) => {
+    const errors = watchErrors(page)
+    await page.clock.install()
+    await waitForEngine(page)
+
+    const canvas = page.getByTestId('hospital-canvas')
+    await expect(canvas).toHaveAttribute('data-logical-size', '192x128')
+    const box = await canvas.boundingBox()
+    expect(box).not.toBeNull()
+    expect(box!.width / box!.height).toBeCloseTo(192 / 128, 2)
+
+    // Clear 2 messages cleanly in Shift 1 to trigger stamp seal, overlay stamp slam, and streak badge
+    await page.getByTestId('btn-aa').waitFor({ state: 'visible' })
+    const actOnce = async () => {
+      const verdict = await page.getByTestId('xray-verdict').innerText()
+      if (verdict.includes('clean')) await page.keyboard.press('a')
+      else await page.keyboard.press('q')
+    }
+    await actOnce()
+    await expect(page.getByTestId('stamp-seal')).toBeVisible()
+    await expect(page.getByTestId('xray-stamp')).toBeVisible()
+    for (let i = 0; i < 12; i++) {
+      if ((await page.locator('[data-testid^="queue-card-"]').count()) > 0) break
+      await advance(page, 1000)
+    }
+    await actOnce()
+    await expect(page.getByTestId('triage-streak')).toContainText('⚡ ×2 STREAK')
+
+    // Switch to Shift 4 and verify live pipeline-flow conduit nodes & SVG backplane
+    await page.getByTestId('shift-tab-4').click()
+    await page.getByTestId('pipeline-builder').waitFor({ state: 'visible' })
+    await page.getByTestId('pipeline-add-normalize').click()
+    await page.getByTestId('pipeline-add-route-aa').click()
+    await expect(page.getByTestId('pipeline-flow')).toContainText('MLLP')
+    await expect(page.getByTestId('pipeline-flow')).toContainText('MSH')
+    await expect(page.getByTestId('pipeline-flow')).toContainText('→ AA')
+
+    expect(errors).toEqual([])
+  })
 })

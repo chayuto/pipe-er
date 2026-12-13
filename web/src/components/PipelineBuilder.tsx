@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PipelineRule } from '../engine/types'
+import { buildSmoothStepPath, cancelPacket, launchConduitPacket, type PacketHandle } from './PipelineConduit/launchPacket'
+
+const PACKET_POOL_SIZE = 8
 
 interface Props {
   /** Rules currently deployed in the engine. */
@@ -28,6 +31,29 @@ const PALETTE: { id: string; label: string; make: () => PipelineRule; kind: Pipe
   { id: 'route-q', label: 'Route: poison → Q', kind: 'RouteOrQuarantine', make: () => ({ type: 'RouteOrQuarantine', condition: { type: 'Unrepairable' }, action: 'Quarantine' }) },
   { id: 'route-ar', label: 'Route: poison → AR', kind: 'RouteOrQuarantine', make: () => ({ type: 'RouteOrQuarantine', condition: { type: 'Unrepairable' }, action: 'DeadLetter' }) },
 ]
+
+function roleClass(r: PipelineRule): string {
+  if (r.type !== 'RouteOrQuarantine') return 'role-fix'
+  switch (r.action) {
+    case 'Accept': return 'role-aa'
+    case 'Quarantine': return 'role-q'
+    case 'DeadLetter': return 'role-ar'
+    case 'Reject': return 'role-ae'
+  }
+}
+
+function shortChip(r: PipelineRule): string {
+  switch (r.type) {
+    case 'NormalizeMshDelimiters': return 'MSH'
+    case 'EscapeFreeTextField': return `ESC ${r.segment}-${r.field}`
+    case 'TranscodeWin1252ToAscii': return '1252'
+    case 'TrimExtraSeparator': return `TRIM ${r.segment}`
+    case 'RouteOrQuarantine': {
+      const a = r.action === 'Accept' ? 'AA' : r.action === 'Reject' ? 'AE' : r.action === 'DeadLetter' ? 'AR' : 'Q'
+      return `→ ${a}`
+    }
+  }
+}
 
 function describe(r: PipelineRule): string {
   switch (r.type) {
@@ -103,6 +129,10 @@ export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDeb
   onDraftRef.current = onDraft
   const [localError, setLocalError] = useState<string | null>(null)
   const [firing, setFiring] = useState(false)
+  const [fireNonce, setFireNonce] = useState(0)
+  const poolRefs = useRef<Array<HTMLDivElement | null>>([])
+  const poolHandles = useRef<Array<PacketHandle | null>>(Array.from({ length: PACKET_POOL_SIZE }, () => null))
+  const ringCursor = useRef(0)
 
   // Re-sync only when the engine's pipeline contents actually change (e.g. deploy or shift restart).
   const deployedKey = JSON.stringify(deployed)
@@ -112,6 +142,36 @@ export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDeb
     setLocalError(null)
     onDraftRef.current(null)
   }, [deployedKey])
+
+  const dirty = !sameRules(draft, deployed)
+  const shown = editable ? draft : deployed
+  const rowCount = Math.max(1, shown.length)
+  const railHeight = rowCount * 36
+  const shuntIndex = shown.findIndex((r) => r.type === 'RouteOrQuarantine' && r.action !== 'Accept')
+
+  const mainBusD = useMemo(
+    () => buildSmoothStepPath([[18, 2], [18, railHeight - 2]]),
+    [railHeight],
+  )
+  const shuntSpurD = useMemo(() => {
+    if (shuntIndex < 0) return ''
+    const sy = shuntIndex * 36 + 18
+    return buildSmoothStepPath([[18, 2], [18, sy], [52, sy], [52, railHeight - 2]], 8)
+  }, [shuntIndex, railHeight])
+
+  // Compute live packet-launch geometry strictly from `deployed` so paused `draft` edits never fire phantom packets.
+  const deployedGeoRef = useRef({ count: 0, rowCount: 1, busD: '', shuntD: '', repairIdx: -1, shuntIdx: -1 })
+  useEffect(() => {
+    const cnt = deployed.length
+    const rc = Math.max(1, cnt)
+    const rh = rc * 36
+    const rIdx = deployed.findIndex((r) => r.type !== 'RouteOrQuarantine')
+    const sIdx = deployed.findIndex((r) => r.type === 'RouteOrQuarantine' && r.action !== 'Accept')
+    const busD = buildSmoothStepPath([[18, 2], [18, rh - 2]])
+    const sy = sIdx * 36 + 18
+    const shuntD = sIdx >= 0 ? buildSmoothStepPath([[18, 2], [18, sy], [52, sy], [52, rh - 2]], 8) : ''
+    deployedGeoRef.current = { count: cnt, rowCount: rc, busD, shuntD, repairIdx: rIdx, shuntIdx: sIdx }
+  }, [deployed])
 
   const updateDraft = (updater: (rs: PipelineRule[]) => PipelineRule[]) => {
     const next = updater(draftRef.current)
@@ -123,14 +183,40 @@ export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDeb
 
   const pulse = autoHandled?.pulse ?? 0
   useEffect(() => {
-    if (pulse <= 0 || deployed.length === 0) return
+    const geo = deployedGeoRef.current
+    if (pulse <= 0 || geo.count === 0) return
     setFiring(true)
-    const id = window.setTimeout(() => setFiring(false), 420)
-    return () => window.clearTimeout(id)
-  }, [pulse, deployed.length])
+    setFireNonce((n) => n + 1)
 
-  const dirty = !sameRules(draft, deployed)
-  const shown = editable ? draft : deployed
+    const rm = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const slotIdx = ringCursor.current % PACKET_POOL_SIZE
+    ringCursor.current = (ringCursor.current + 1) % PACKET_POOL_SIZE
+    const node = poolRefs.current[slotIdx]
+    cancelPacket(poolHandles.current[slotIdx], node)
+    poolHandles.current[slotIdx] = null
+    if (node) {
+      const shunted = geo.shuntIdx >= 0 && pulse % 4 === 0 && Boolean(geo.shuntD)
+      const pathD = shunted ? geo.shuntD : geo.busD
+      const patchPct = geo.repairIdx >= 0 ? Math.round(((geo.repairIdx + 0.5) / geo.rowCount) * 80) + 8 : null
+      poolHandles.current[slotIdx] = launchConduitPacket(node, pathD, patchPct, rm, shunted)
+    }
+
+    const duration = Math.max(520, 420 + geo.count * 70)
+    const id = window.setTimeout(() => setFiring(false), duration)
+    return () => window.clearTimeout(id)
+  }, [pulse])
+
+  useEffect(() => {
+    const handles = poolHandles.current
+    const nodes = poolRefs.current
+    return () => {
+      for (let i = 0; i < PACKET_POOL_SIZE; i++) {
+        cancelPacket(handles[i], nodes[i])
+        handles[i] = null
+      }
+    }
+  }, [])
+
   const error = deployError ?? localError
   const move = (i: number, d: number) =>
     updateDraft((rs) => {
@@ -156,17 +242,60 @@ export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDeb
       </h2>
       {!editable && <div className="empty" data-testid="pipeline-readonly-note" style={{ padding: '0 0 6px' }}>Pause (<kbd>Space</kbd>) to edit the pipeline. Patching live messages adds tech debt.</div>}
       {editable && dirty && <div className="toast bad" data-testid="pipeline-dirty-toast" role="status">▲ Undeployed changes: press Deploy (resuming will deploy them for you).</div>}
-      <ol className="rail">
-        {shown.length === 0 && <li className="empty" data-testid="pipeline-empty">Empty. Add blocks below: repairs first, then a route.</li>}
-        {shown.map((r, i) => (
-          <li
-            key={i}
-            className={`block${firing && !editable ? ' firing' : ''}`}
-            data-testid={`pipeline-slot-${i}`}
-            style={{ '--slot-i': i } as React.CSSProperties}
-          >
-            <span className="n">{i + 1}</span>
-            <span className="d">{describe(r)}</span>
+      {shown.length > 0 && (
+        <div className={`pipe-flow${firing && !editable ? ' active' : ''}`} data-testid="pipeline-flow" aria-hidden="true">
+          <span className="pipe-node ingress">MLLP</span>
+          {shown.map((r, i) => (
+            <span className="pipe-stage" key={`${i}-${firing && !editable ? fireNonce : 0}`} style={{ '--slot-i': i } as React.CSSProperties}>
+              <span className="pipe-wire"><i className="pipe-bead" /></span>
+              <span className={`pipe-node ${roleClass(r)}`}>{shortChip(r)}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="conduit-wrap">
+        {shown.length > 0 && (
+          <div className="conduit-backplane" aria-hidden="true">
+            <svg className="conduit-svg" width="66" height={railHeight} viewBox={`0 0 66 ${railHeight}`}>
+              <path className="conduit-track" d={mainBusD} />
+              {shuntSpurD && (
+                <>
+                  <path className="conduit-shunt" d={shuntSpurD} />
+                  <g
+                    className={`shunt-flap${firing && !editable ? ' tripped' : ''}`}
+                    style={{ transformOrigin: '18px ' + `${shuntIndex * 36 + 18}px` }}
+                  >
+                    <line x1="18" y1={shuntIndex * 36 + 18} x2="29" y2={shuntIndex * 36 + 18} stroke="#ffb648" strokeWidth="2.5" strokeLinecap="round" />
+                  </g>
+                </>
+              )}
+            </svg>
+            <div className="conduit-pool">
+              {Array.from({ length: PACKET_POOL_SIZE }, (_, idx) => (
+                <div
+                  key={idx}
+                  ref={(el) => {
+                    poolRefs.current[idx] = el
+                  }}
+                  className="packet-chip"
+                  data-active="false"
+                />
+              ))}
+            </div>
+          </div>
+        )}
+        <ol className={`rail${shown.length > 0 ? ' with-conduit' : ''}`}>
+          {shown.length === 0 && <li className="empty" data-testid="pipeline-empty">Empty. Add blocks below: repairs first, then a route.</li>}
+          {shown.map((r, i) => (
+            <li
+              key={i}
+              className={`block ${roleClass(r)}${firing && !editable ? ' firing' : ''}`}
+              data-testid={`pipeline-slot-${i}`}
+              style={{ '--slot-i': i } as React.CSSProperties}
+            >
+              <span className="stage-bay" aria-hidden="true">{r.type === 'RouteOrQuarantine' ? '⑂' : '⚙'}</span>
+              <span className="n">{i + 1}</span>
+              <span className="d">{describe(r)}</span>
             {editable && r.type === 'EscapeFreeTextField' && (
               <span className="params">
                 <input aria-label="segment" data-testid={`pipeline-seg-${i}`} value={r.segment} maxLength={3} onChange={(e) => patch(i, { ...r, segment: e.target.value.toUpperCase() })} />
@@ -190,7 +319,8 @@ export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDeb
             )}
           </li>
         ))}
-      </ol>
+        </ol>
+      </div>
       {editable && (
         <>
           <div className="palette">

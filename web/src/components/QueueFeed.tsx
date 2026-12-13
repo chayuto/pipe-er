@@ -22,18 +22,20 @@ export function QueueFeed({ queue, bufferCap, selectedId, inspected, onSelect }:
           const pct = Math.min(100, (q.age_ms / q.sla_ms) * 100)
           const left = Math.max(0, Math.ceil((q.sla_ms - q.age_ms) / 1000))
           const tone = pct > 85 ? 'danger' : pct > 66 ? 'warn' : ''
+          const dept = q.message_type.split('^')[0] || 'MSG'
+          const deptTone = dept === 'ADT' ? 'adt' : dept === 'ORU' ? 'oru' : 'ord'
           return (
             <button
               key={q.id}
               data-testid={`queue-card-${q.id}`}
               data-msg-id={q.id}
               data-severity={inspected.has(q.id) ? q.severity : 'uninspected'}
-              className={`card${q.id === selectedId ? ' sel' : ''}`}
+              className={`card${q.id === selectedId ? ' sel' : ''}${tone === 'danger' ? ' urgent' : ''}`}
               onClick={() => onSelect(q.id)}
               aria-pressed={q.id === selectedId}
             >
               <div className="row">
-                <span className="type">{q.message_type || '???'}</span>
+                <span className={`type dept-${deptTone}`}>{q.message_type || '???'}</span>
                 <span>
                   {inspected.has(q.id) ? GLYPH[q.severity] : '?'} {q.control_id || 'no id'}
                 </span>

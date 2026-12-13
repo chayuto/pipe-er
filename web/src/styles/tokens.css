@@ -4,10 +4,13 @@
   --panel: #111a23;
   --panel-2: #0d151d;
   --line: #1f2d3a;
+  --border-interactive: #4d6a85;       /* 3.11:1 vs #111a23 (WCAG SC 1.4.11) */
+  --border-interactive-hover: #567490; /* 3.59:1 vs #111a23 */
   --text: #e6f1f5;
   --text-dim: #8aa0ad;
+  --ink-on-accent: #0b1117;
 
-  /* Status (always paired with a glyph/label, never colour alone) */
+  /* Status (always paired with a glyph/silhouette/label, never colour alone) */
   --aa: #2ee59d;
   --ae: #ffb648;
   --harm: #ff6b84;
@@ -16,9 +19,22 @@
   --mllp: #d49eff;
   --escape: #f7e36d;
 
+  /* Kinetic spring fallbacks + linear() physics */
+  --spring-stamp: cubic-bezier(0.22, 1.28, 0.36, 1);
+  --spring-keycap: cubic-bezier(0.3, 1.15, 0.4, 1);
+  --spring-card: cubic-bezier(0.25, 1.08, 0.4, 1);
+
   --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
   --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --radius: 4px;
 
   color-scheme: dark;
+}
+
+@supports (animation-timing-function: linear(0, 1)) {
+  :root {
+    --spring-stamp: linear(0, 0.129, 0.4189, 0.7408, 1.0058, 1.1715, 1.2348, 1.2185, 1.1559, 1.0791, 1.0118, 0.9665, 0.946, 0.946, 1);
+    --spring-keycap: linear(0, 0.0964, 0.31, 0.5524, 0.7685, 0.9317, 1.0361, 1.089, 1.1032, 1.0931, 1.071, 1.046, 1);
+    --spring-card: linear(0, 0.0839, 0.2694, 0.4819, 0.6767, 0.8322, 0.9426, 1.0115, 1.0473, 1.0596, 1.0573, 1.0472, 1);
+  }
 }
