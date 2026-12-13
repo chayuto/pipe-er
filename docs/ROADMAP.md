@@ -340,7 +340,7 @@ Each item names its research source so a future agent can read just that section
 | BL-7 | `#puzzle=v1.` shareable custom shifts | URL fragment only; `CompressionStream('deflate-raw')` + base64url; composer with length meter. | launch doc §4 |
 | BL-8 | PHI scrubber (Rust) | Pseudonymize PID-3/5/7/11/13/19; on by default before any share; also a Sandbox button. Prerequisite for BL-7. | launch doc §4, triage spec §4 |
 | BL-9 | Richer X-Ray dictionary | MRG, ERR, more PV1/OBR/ORC fields. Write labels in your own words — do not copy HL7 spec tables (HL7 IP policy). | triage spec §4 |
-| BL-10 | Narrow-viewport preview (< 900px) | Daily message #1 as a tap demo + "copy link for desktop". Conflicts with SPEC out-of-scope; v1.x only. | launch doc §1 |
+| ~~BL-10~~ | **Done (Stage 1)** Narrow-viewport teaser (< 1024px) | Expandable synthetic Shift-2 stray-pipe tap demo + "Copy link" button inside `.viewport-notice` (pauses background shift while open). | launch doc §1 |
 | BL-11 | Playwright E2E smoke in CI + Vitest for TS-only logic | Boot, audio unlock, finish Shift 1. Cache browsers. | blueprint "CI/CD" |
 | BL-12 | Community scenario packs | Declarative JSON/TOML scenarios validated by a CI test that proves a winning route exists. | blueprint "Phase 2" |
 | BL-13 | itch.io mirror of `web/dist` | Human task. | blueprint "Launch" |
@@ -467,3 +467,11 @@ Append newest at the bottom. Format: `YYYY-MM-DD · task · result · commands �
   and final measured metrics (56 Rust tests, 10 Playwright E2E specs, 60,115 B gz `.wasm`, 87.32 KB gz JS, 2.83 KB gz CSS).
   Ticked M4.3; only human-only QA items (`docs/QA.md`), optional MIT-vs-split license choice, and M4.4 launch remain.
 - 2026-12-13 · License confirmed · User confirmed **MIT** license (`LICENSE`, `Cargo.toml`, `README.md` all consistent).
+- 2026-12-13 · Expansion Stage 1 (Player hook, retention, polish & BL-10) · done ·
+  Implemented pure TypeScript/React/CSS Stage 1 features (zero Rust/WASM changes, zero new npm deps):
+  1. Campaign & daily progress persistence (`web/src/engine/progress.ts`): `localStorage` mastery badges (`★` zero-harm / `✓` cleared on shift tabs, `·Nd` active daily streak checked against local date, merge-on-write, `EndCard` personal-best/zero-harm summary).
+  2. Shift 1 micro-onboarding (`OnboardingTip.tsx`) + Help Quick-Reference modal (`HelpModal.tsx`): `?` shortcut & top-bar button across all modes, pointer-blocking backdrop, Tab focus trap, Escape close, auto-pause/restore while preserving prior paused state.
+  3. Live UI polish: auto-pipeline firing stagger + counter (`⚡ N auto` in `useShift.ts` / `PipelineBuilder.tsx`), action deck `.pop`/`.shake` micro-animations (`ActionDeck.tsx`), richer `HospitalFloor.tsx` Canvas 2D (particles, room flash borders, stationary lab tech, step bob, idle `rAF` sleep, sync `reduced` init).
+  4. Narrow-viewport interactive teaser (`BL-10`, `NarrowTeaser.tsx`): synthetic Shift-2 stray-pipe X-Ray tap demo + copy link button inside `.viewport-notice`.
+  - Independent diff review caught 10 issues (including `TEASER_SAMPLE` 11-vs-12 OBX field count, HelpModal backdrop/focus-trap/auto-pause edges, `pendingRules` sync, `React.memo` on `XRayInspector`, idle Canvas `rAF`, `progress.ts` streak/tab-merge guards), all fixed and re-verified.
+  - **Verification:** `cargo test --workspace` (56 pass) · `cargo clippy --workspace --all-targets -- -D warnings` clean · `scripts/build-wasm.sh` **60,115 B gz** (131,634 B raw) · `pnpm --dir web typecheck && build` (JS 92.78 KB gz, CSS 3.52 KB gz) · `pnpm --dir web test:e2e` (**14/14 pass** in 13.5s, 0 console/page errors).

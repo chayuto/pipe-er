@@ -728,6 +728,8 @@ test.describe('Pipe ER QA Matrix', () => {
     await page.locator('[data-testid^="queue-card-"]').first().waitFor({ state: 'visible' })
     await page.keyboard.press('a')
     await expect(page.getByTestId('floor-live')).toContainText(/wrong chart/i)
+    const toastAnim = await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="last-action-toast"]')!).animationName)
+    expect(toastAnim).toBe('none')
     await page.waitForTimeout(300)
     const translates = await page.evaluate(() => (window as unknown as { __nonZeroTranslates: () => number }).__nonZeroTranslates())
     expect(translates).toBe(0)
@@ -740,6 +742,202 @@ test.describe('Pipe ER QA Matrix', () => {
     await expect(page.getByTestId('hl7-notice')).toContainText('HL7®')
     await expect(page.getByTestId('hl7-notice')).toContainText('not affiliated with or endorsed by HL7')
     await expect(page.getByTestId('hl7-notice')).toContainText('Synthetic data only')
+    expect(errors).toEqual([])
+  })
+
+  test('Stage 1: onboarding dismiss persists, ? Help modal pauses & suppresses hotkeys, and works in Sandbox', async ({ page }) => {
+    const errors = watchErrors(page)
+    await page.clock.install()
+    await waitForEngine(page)
+
+    await expect(page.getByTestId('onboarding-tip')).toBeVisible()
+    await page.getByTestId('onboarding-dismiss').click()
+    await expect(page.getByTestId('onboarding-tip')).toHaveCount(0)
+
+    await page.reload()
+    await page.getByTestId('stat-clock').waitFor({ state: 'visible' })
+    await expect(page.getByTestId('onboarding-tip')).toHaveCount(0)
+
+    // Advance clock slightly while running, then open Help with '?'
+    await advance(page, 600)
+    const clockBeforeHelp = await page.getByTestId('stat-clock').innerText()
+    const firstCardCountBefore = await page.locator('[data-testid^="queue-card-"]').count()
+
+    await page.keyboard.press('?')
+    await expect(page.getByTestId('help-modal')).toBeVisible()
+    await expect(page.getByTestId('btn-pause')).toContainText('Resume')
+    await expect(page.getByTestId('btn-pause')).toBeDisabled()
+
+    // Pressing 'a', 'e', 'q', or ' ' while Help is open must NOT stamp or unpause, and clock stays paused
+    await page.keyboard.press('a')
+    await page.keyboard.press('e')
+    await page.keyboard.press('q')
+    await page.keyboard.press(' ')
+    await advance(page, 1000)
+    expect(await page.getByTestId('stat-clock').innerText()).toBe(clockBeforeHelp)
+    expect(await page.locator('[data-testid^="queue-card-"]').count()).toBe(firstCardCountBefore)
+
+    // Clicking '?' again toggles closed and resumes clock
+    await page.keyboard.press('?')
+    await expect(page.getByTestId('help-modal')).toHaveCount(0)
+    await expect(page.getByTestId('btn-pause')).toContainText('Pause')
+    await advance(page, 1200)
+    expect(await page.getByTestId('stat-clock').innerText()).not.toBe(clockBeforeHelp)
+
+    // Opening Help via '?' then closing via Escape or backdrop also restores running state
+    await page.keyboard.press('?')
+    await expect(page.getByTestId('help-modal')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('help-modal')).toHaveCount(0)
+    await expect(page.getByTestId('btn-pause')).toContainText('Pause')
+
+    // Opening Help on an already-paused shift (Shift 4 initial pause) preserves paused state on close
+    await page.getByTestId('shift-tab-4').click()
+    await page.getByTestId('pipeline-builder').waitFor({ state: 'visible' })
+    await page.keyboard.press('?')
+    await expect(page.getByTestId('help-modal')).toBeVisible()
+    await page.getByTestId('help-backdrop').click({ position: { x: 8, y: 8 } })
+    await expect(page.getByTestId('help-modal')).toHaveCount(0)
+    await expect(page.getByTestId('btn-pause')).toContainText('Resume')
+
+    // Button works in Sandbox
+    await page.getByTestId('tab-sandbox').click()
+    await page.getByTestId('btn-help').click()
+    await expect(page.getByTestId('help-modal')).toBeVisible()
+    await page.getByTestId('btn-help-close').click()
+    await expect(page.getByTestId('help-modal')).toHaveCount(0)
+    expect(errors).toEqual([])
+  })
+
+  test('Stage 1: progress persistence tracks wins/harm/daily streak without crediting losses', async ({ page }) => {
+    const errors = watchErrors(page)
+    await page.clock.install()
+    await waitForEngine(page)
+
+    // 1. Losing Shift 1 must not award shift-badge-1
+    const endCard = page.getByTestId('end-card')
+    for (let i = 0; i < 40; i++) {
+      if (await endCard.isVisible()) break
+      if ((await page.locator('[data-testid^="queue-card-"]').count()) > 0) await page.keyboard.press('a')
+      await advance(page, 2000)
+    }
+    await expect(endCard).toHaveAttribute('data-status', 'LostHarm')
+    await expect(page.getByTestId('shift-badge-1')).toHaveCount(0)
+
+    // 2. Winning Shift 1 saves progress, displays end-mastery & ★ badge across reload
+    await page.getByTestId('btn-retry').click()
+    await page.locator('[data-testid^="queue-card-"]').first().waitFor({ state: 'visible' })
+    expect(await triageLoop(page, 'win', 80)).toBe('Won')
+    await expect(page.getByTestId('end-mastery')).toBeVisible()
+    await expect(page.getByTestId('end-mastery')).toContainText('Zero-harm mastery')
+    await expect(page.getByTestId('shift-badge-1')).toContainText('★')
+
+    const stored = await page.evaluate(() => localStorage.getItem('pipe-er.progress.v1'))
+    expect(stored).toBeTruthy()
+    const parsed = JSON.parse(stored!) as { shifts: Record<string, { cleared: boolean; zeroHarm: boolean }> }
+    expect(parsed.shifts['1']?.cleared).toBe(true)
+    expect(parsed.shifts['1']?.zeroHarm).toBe(true)
+
+    // 3. Winning Shift 4 with 1 deliberate harm still clears par and shows ✓ (not ★)
+    await page.getByTestId('shift-tab-4').click()
+    await page.getByTestId('pipeline-builder').waitFor({ state: 'visible' })
+    await page.getByTestId('pipeline-add-normalize').click()
+    await page.getByTestId('pipeline-add-escape').click()
+    await page.getByTestId('pipeline-add-win1252').click()
+    await page.getByTestId('pipeline-add-route-aa').click()
+    await page.getByTestId('pipeline-deploy').click()
+    await page.keyboard.press(' ')
+    let causedHarm = false
+    for (let i = 0; i < 120; i++) {
+      if (await endCard.isVisible()) break
+      const cards = page.locator('[data-testid^="queue-card-"]')
+      if ((await cards.count()) > 0) {
+        if (!causedHarm) {
+          causedHarm = true
+          await page.keyboard.press('a')
+        } else {
+          await page.keyboard.press('q')
+        }
+      }
+      await advance(page, 800)
+    }
+    await expect(endCard).toHaveAttribute('data-status', 'Won')
+    await expect(page.getByTestId('shift-badge-4')).toHaveText('✓')
+
+    // 4. Winning Daily records daily-streak (·1d)
+    await page.getByTestId('tab-daily').click()
+    await page.getByTestId('pipeline-builder').waitFor({ state: 'visible' })
+    await page.keyboard.press(' ')
+    expect(await triageLoop(page, 'win', 160)).toBe('Won')
+    await expect(page.getByTestId('daily-streak')).toContainText('·1d')
+
+    await page.reload()
+    await page.getByTestId('stat-clock').waitFor({ state: 'visible' })
+    await expect(page.getByTestId('shift-badge-1')).toContainText('★')
+    await expect(page.getByTestId('shift-badge-4')).toHaveText('✓')
+    await expect(page.getByTestId('daily-streak')).toContainText('·1d')
+    await expect(page.getByTestId('onboarding-tip')).toHaveCount(0)
+    expect(errors).toEqual([])
+  })
+
+  test('Stage 1: Shift 4 deployed pipeline increments pipeline-auto-count as messages resolve', async ({ page }) => {
+    const errors = watchErrors(page)
+    await page.clock.install()
+    await waitForEngine(page)
+
+    await page.getByTestId('shift-tab-4').click()
+    await page.getByTestId('pipeline-builder').waitFor({ state: 'visible' })
+    await page.getByTestId('pipeline-add-normalize').click()
+    await page.getByTestId('pipeline-add-escape').click()
+    await page.getByTestId('pipeline-add-win1252').click()
+    await page.getByTestId('pipeline-add-route-aa').click()
+    await page.getByTestId('pipeline-deploy').click()
+    await page.keyboard.press(' ')
+
+    await advance(page, 6000)
+    await expect(page.getByTestId('pipeline-auto-count')).toContainText(/⚡ \d+ auto/)
+    expect(errors).toEqual([])
+  })
+
+  test('Stage 1: narrow viewport interactive teaser & desktop link copy', async ({ page }) => {
+    const errors = watchErrors(page)
+    await page.setViewportSize({ width: 900, height: 720 })
+    await waitForEngine(page)
+
+    await expect(page.getByTestId('viewport-notice')).toBeVisible()
+    await expect(page.getByTestId('narrow-teaser')).toHaveCount(0)
+    await expect(page.getByTestId('btn-pause')).toContainText('Pause')
+
+    await page.getByTestId('btn-mobile-demo').click()
+    await expect(page.getByTestId('narrow-teaser')).toBeVisible()
+    // Background shift pauses while the narrow teaser is open
+    await expect(page.getByTestId('btn-pause')).toContainText('Resume')
+
+    // Tap the flagged .sev3 stray pipe in OBX-5 and check X-Ray diagnostic ribbon updates
+    const flaggedByte = page.locator('[data-testid="teaser-bytes"] .sev3').first()
+    await expect(flaggedByte).toBeVisible()
+    await flaggedByte.click()
+    await expect(page.getByTestId('teaser-ribbon')).toContainText('OBX-')
+    await expect(page.getByTestId('teaser-ribbon')).toContainText(/pipe|delimiter|unescaped/i)
+
+    await page.getByTestId('teaser-aa').click()
+    await expect(page.getByTestId('teaser-result')).toContainText('Wrong Chart')
+
+    await page.getByTestId('teaser-ae').click()
+    await expect(page.getByTestId('teaser-result')).toContainText('Nice catch!')
+
+    await page.getByTestId('btn-mobile-demo').click()
+    await expect(page.getByTestId('narrow-teaser')).toHaveCount(0)
+    await expect(page.getByTestId('btn-pause')).toContainText('Pause')
+
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async () => undefined },
+      })
+    })
+    await page.getByTestId('btn-copy-desktop-link').click()
+    await expect(page.getByTestId('btn-copy-desktop-link')).toContainText('Copied')
     expect(errors).toEqual([])
   })
 })
