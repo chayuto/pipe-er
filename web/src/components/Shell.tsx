@@ -14,11 +14,12 @@ const SHIFT_NAMES: Record<number, string> = {
 interface Props {
   /** Shifts whose UI exists in this build. */
   playable: number[]
-  active: 'shift' | 'sandbox' | 'daily'
+  active: 'shift' | 'sandbox' | 'daily' | 'endless'
   shiftId: number
   onShift: (id: number) => void
   onToggleSandbox: () => void
   onDaily: () => void
+  onEndless?: () => void
   progress?: ProgressStore
   helpOpen?: boolean
   onToggleHelp?: () => void
@@ -30,12 +31,13 @@ interface Props {
 }
 
 /** Top bar + three-column grid + footer. Stateless: the run owns all game state. */
-export function Shell({ playable, active, shiftId, onShift, onToggleSandbox, onDaily, progress, helpOpen, onToggleHelp, demoOpen: controlledDemo, onToggleDemo, stats, children }: Props) {
+export function Shell({ playable, active, shiftId, onShift, onToggleSandbox, onDaily, onEndless, progress, helpOpen, onToggleHelp, demoOpen: controlledDemo, onToggleDemo, stats, children }: Props) {
   const [localDemo, setLocalDemo] = useState(false)
   const [copiedLink, setCopiedLink] = useState<boolean | null>(null)
   const demoOpen = controlledDemo ?? localDemo
   const toggleDemo = onToggleDemo ?? (() => setLocalDemo((o) => !o))
   const streak = progress ? activeDailyStreak(progress.daily, localDate()) : 0
+  const endlessBest = progress?.endless.bestWave ?? 0
 
   return (
     <div className="shell" data-testid="shell">
@@ -76,6 +78,14 @@ export function Shell({ playable, active, shiftId, onShift, onToggleSandbox, onD
               <span className="badge-streak" data-testid="daily-streak">·{streak}d</span>
             )}
           </button>
+          {onEndless && (
+            <button data-testid="tab-endless" className={`btn${active === 'endless' ? ' on' : ''}`} aria-pressed={active === 'endless'} onClick={onEndless} title="Survive escalating clinical waves">
+              Endless
+              {endlessBest > 0 && (
+                <span className="badge-ok" data-testid="endless-best">·W{endlessBest}</span>
+              )}
+            </button>
+          )}
           <button data-testid="tab-sandbox" className={`btn${active === 'sandbox' ? ' on' : ''}`} aria-pressed={active === 'sandbox'} onClick={onToggleSandbox}>
             Sandbox
           </button>
@@ -129,6 +139,7 @@ export function Shell({ playable, active, shiftId, onShift, onToggleSandbox, onD
           <span><kbd>A</kbd> accept</span>
           <span><kbd>E</kbd> reject</span>
           <span><kbd>Q</kbd> quarantine</span>
+          <span><kbd>D</kbd> dead-letter</span>
           <span><kbd>S</kbd> sanitizer</span>
           <span><kbd>X</kbd> raw/hex</span>
           <span><kbd>J</kbd>/<kbd>K</kbd> select</span>

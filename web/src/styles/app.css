@@ -86,6 +86,7 @@ h2 { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.12em; text-transform: u
 .act.aa { border-color: var(--aa); color: var(--aa); }
 .act.ae { border-color: var(--ae); color: var(--ae); }
 .act.q { border-color: var(--harm); color: var(--harm); }
+.act.ar { border-color: var(--mllp); color: var(--mllp); }
 .act.tool.on { border-color: var(--delim); color: var(--delim); background: #10303a; }
 @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgb(46 229 157 / 60%); } 50% { box-shadow: 0 0 0 8px rgb(46 229 157 / 0%); } }
 @keyframes pop { 0% { transform: scale(0.96); opacity: 0.7; } 50% { transform: scale(1.03); } 100% { transform: scale(1); opacity: 1; } }
@@ -221,3 +222,10 @@ textarea.paste { width: 100%; min-height: 170px; resize: vertical; background: v
 .teaser-result { margin-top: 8px; font-size: 12px; padding: 6px 8px; border-radius: var(--radius); border: 1px solid var(--line); }
 .teaser-result.good { border-color: var(--aa); color: var(--aa); }
 .teaser-result.bad { border-color: var(--harm); color: var(--harm); }
+
+/* Stage 2: Endless Pareto grid & Emoji share preview */
+.end-pareto { display: grid; grid-template-columns: auto 1fr; gap: 3px 16px; margin-top: 8px; padding: 6px 10px; background: var(--panel-2); border: 1px solid var(--delim); border-radius: var(--radius); font: 12px var(--font-mono); max-width: 360px; }
+.end-pareto span:nth-child(odd) { color: var(--text-dim); }
+.emoji-share-box { margin-top: 8px; }
+.emoji-preview { margin: 4px 0; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); font: 12px/1.4 var(--font-mono); color: var(--text); white-space: pre-wrap; max-width: 420px; }
+.emoji-legend { font-size: 11px; color: var(--text-dim); }

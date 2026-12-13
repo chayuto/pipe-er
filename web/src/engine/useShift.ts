@@ -49,10 +49,12 @@ export interface ShiftView {
  * tears them down in order (interval first, then `free`), so a freed handle can
  * never be ticked.
  */
-export type ShiftSpec = { kind: 'campaign'; id: number } | { kind: 'daily'; date: string }
+export type ShiftSpec = { kind: 'campaign'; id: number } | { kind: 'daily'; date: string } | { kind: 'endless' }
 
 export function specKey(spec: ShiftSpec): string {
-  return spec.kind === 'daily' ? `daily:${spec.date}` : `shift:${spec.id}`
+  if (spec.kind === 'daily') return `daily:${spec.date}`
+  if (spec.kind === 'endless') return 'endless'
+  return `shift:${spec.id}`
 }
 
 export function useShift(spec: ShiftSpec): ShiftView {
@@ -96,7 +98,12 @@ export function useShift(spec: ShiftSpec): ShiftView {
   }, [])
 
   useEffect(() => {
-    const h = spec.kind === 'daily' ? WasmShift.daily(spec.date) : new WasmShift(spec.id, randomSeed())
+    const h =
+      spec.kind === 'daily'
+        ? WasmShift.daily(spec.date)
+        : spec.kind === 'endless'
+          ? WasmShift.endless(randomSeed())
+          : new WasmShift(spec.id, randomSeed())
     handleRef.current = h
     overRef.current = false
     pausedRef.current = false

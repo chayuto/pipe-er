@@ -92,7 +92,7 @@ export type RouteCondition =
   | { type: 'Unrepairable' }
   | { type: 'HasCode'; code: string }
 
-export type RouteAction = 'Accept' | 'Reject' | 'Quarantine'
+export type RouteAction = 'Accept' | 'Reject' | 'Quarantine' | 'DeadLetter'
 
 export type PipelineRule =
   | { type: 'NormalizeMshDelimiters' }
@@ -131,6 +131,7 @@ export type FloorEventKind =
   | 'BedsLocked'
   | 'CmoStress'
   | 'RetryStorm'
+  | 'WaveCleared'
 
 export interface FloorEvent {
   kind: FloorEventKind
@@ -152,9 +153,11 @@ export type ShiftAction =
   | { type: 'AcceptAA'; msg_id: number }
   | { type: 'RejectAE'; msg_id: number; error_code: string }
   | { type: 'Quarantine'; msg_id: number }
+  | { type: 'RejectAR'; msg_id: number; reason: string }
   | { type: 'SanitizeSpan'; msg_id: number; byte_start: number; byte_end: number }
   | { type: 'ApplyPatch'; msg_id: number; rule: PipelineRule }
   | { type: 'SetPipelineRules'; rules: PipelineRule[] }
+  | { type: 'RefactorDebt' }
   | { type: 'SendVendorReceipt'; msg_id: number; byte_start: number; byte_end: number }
 
 export interface ActionResult {
@@ -199,6 +202,9 @@ export interface TickSnapshot {
   caught: number
   bounced: number
   false_rejects: number
+  dead_lettered: number
+  wave: number
+  wave_modifier: string
   rules: PipelineRule[]
   trim_unlocked: boolean
   new_events: FloorEvent[]

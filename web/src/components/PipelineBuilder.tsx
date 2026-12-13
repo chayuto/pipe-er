@@ -12,6 +12,7 @@ interface Props {
   techDebtEnabled: boolean
   autoHandled?: { pulse: number; count: number }
   deployError?: string | null
+  onRefactor?: () => void
   /** Returns an error message, or null on success. */
   onDeploy: (rules: PipelineRule[]) => string | null
   /** Reports the undeployed draft (or null when nothing is pending) so resuming can deploy it. */
@@ -25,6 +26,7 @@ const PALETTE: { id: string; label: string; make: () => PipelineRule; kind: Pipe
   { id: 'trim', label: 'Trim extra pipe', kind: 'TrimExtraSeparator', make: () => ({ type: 'TrimExtraSeparator', segment: 'PV1', after_field: 2 }) },
   { id: 'route-aa', label: 'Route: clean → AA', kind: 'RouteOrQuarantine', make: () => ({ type: 'RouteOrQuarantine', condition: { type: 'Clean' }, action: 'Accept' }) },
   { id: 'route-q', label: 'Route: poison → Q', kind: 'RouteOrQuarantine', make: () => ({ type: 'RouteOrQuarantine', condition: { type: 'Unrepairable' }, action: 'Quarantine' }) },
+  { id: 'route-ar', label: 'Route: poison → AR', kind: 'RouteOrQuarantine', make: () => ({ type: 'RouteOrQuarantine', condition: { type: 'Unrepairable' }, action: 'DeadLetter' }) },
 ]
 
 function describe(r: PipelineRule): string {
@@ -35,7 +37,7 @@ function describe(r: PipelineRule): string {
     case 'TrimExtraSeparator': return `Trim extra pipe after ${r.segment}-${r.after_field}`
     case 'RouteOrQuarantine': {
       const c = r.condition.type === 'HasCode' ? `has ${r.condition.code}` : r.condition.type.toLowerCase()
-      const a = r.action === 'Accept' ? 'AA' : r.action === 'Reject' ? 'AE' : 'Quarantine'
+      const a = r.action === 'Accept' ? 'AA' : r.action === 'Reject' ? 'AE' : r.action === 'DeadLetter' ? 'AR' : 'Quarantine'
       return `If ${c} → ${a}`
     }
   }
@@ -92,7 +94,7 @@ function NumInput({
   )
 }
 
-export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDebt, techDebtEnabled, autoHandled, deployError, onDeploy, onDraft }: Props) {
+export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDebt, techDebtEnabled, autoHandled, deployError, onRefactor, onDeploy, onDraft }: Props) {
   const [draft, setDraft] = useState<PipelineRule[]>(deployed)
   const draftRef = useRef<PipelineRule[]>(deployed)
   const deployedRef = useRef<PipelineRule[]>(deployed)
@@ -221,6 +223,17 @@ export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDeb
             >
               Deploy pipeline
             </button>
+            {techDebtEnabled && techDebt > 0 && onRefactor && (
+              <button
+                type="button"
+                className="btn"
+                data-testid="btn-refactor"
+                onClick={onRefactor}
+                title="Reduce accumulated tech debt by 30 at a cost of 10 score (only while paused)"
+              >
+                🧹 Refactor (-30 debt / -10 score)
+              </button>
+            )}
             {error && <span className="toast bad" data-testid="pipeline-error">✖ {error}</span>}
           </div>
         </>

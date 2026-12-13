@@ -225,6 +225,12 @@ export function HospitalFloor({ events, load }: Props) {
           for (let k = 0; k < 3; k++) actors.current.push({ sprite: ENVELOPE, path: [{ x: 0, y: 60 + k * 3 }, { x: ENTRANCE.x + 4 + k * 5, y: 50 }], t0: now + k * 0.15, speed: 50, life: 3 })
           spawnBurst(ENTRANCE, PAL['a']!, 5)
           break
+        case 'WaveCleared':
+          flash('ER', PAL['g']!)
+          flash('LAB', PAL['c']!)
+          spawnBurst(ROOM.ER, PAL['g']!, 6)
+          spawnBurst(ROOM.LAB, PAL['c']!, 6)
+          break
       }
       void room
     }

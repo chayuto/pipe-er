@@ -15,9 +15,11 @@ import { XRayInspector } from './components/XRayInspector'
 import { localDate } from './engine/clipboard'
 import { guardKey } from './engine/keys'
 import {
+  activeDailyStreak,
   dismissOnboarding,
   loadProgress,
   recordDailyResult,
+  recordEndlessResult,
   recordShiftResult,
   type PersonalBestInfo,
   type ProgressStore,
@@ -45,21 +47,54 @@ export function App() {
   return <Game />
 }
 
-type Mode = 'shift' | 'sandbox' | 'daily'
+type Mode = 'shift' | 'sandbox' | 'daily' | 'endless'
+
+function parseDailyHash(): string | null {
+  if (typeof window === 'undefined') return null
+  const m = window.location.hash.match(/^#daily=(\d{4}-\d{2}-\d{2})$/)
+  if (!m) return null
+  const d = m[1]!
+  const [y, mo, day] = d.split('-').map(Number)
+  if (!y || !mo || !day || y < 1970 || y > 2100) return null
+  const dt = new Date(Date.UTC(y, mo - 1, day))
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== day) return null
+  return d
+}
+
+function clearDailyHash(): void {
+  if (typeof window !== 'undefined' && window.location.hash.startsWith('#daily=')) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  }
+}
 
 /** Owns only navigation. Every run is a keyed child, so a restart resets all per-run state at once. */
 function Game() {
-  const [mode, setMode] = useState<Mode>('shift')
+  const initialDaily = useMemo(() => parseDailyHash(), [])
+  const [mode, setMode] = useState<Mode>(() => (initialDaily ? 'daily' : 'shift'))
   const [shiftId, setShiftId] = useState(1)
   const [runKey, setRunKey] = useState(0)
   const [hex, setHex] = useState(false)
   // The Daily seed comes from the player's *local* calendar date, re-read each time Daily is opened
   // (so a tab left open past midnight does not replay yesterday).
-  const [today, setToday] = useState(() => localDate())
+  const [today, setToday] = useState(() => initialDaily ?? localDate())
   const [prevMode, setPrevMode] = useState<Mode>('shift')
   const [progress, setProgress] = useState<ProgressStore>(() => loadProgress())
   const [helpOpen, setHelpOpen] = useState(false)
   const [demoOpen, setDemoOpen] = useState(false)
+
+  useEffect(() => {
+    const onHash = () => {
+      const d = parseDailyHash()
+      if (!d) return
+      setHelpOpen(false)
+      setDemoOpen(false)
+      setToday(d)
+      setMode('daily')
+      setRunKey((n) => n + 1)
+    }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
 
   useEffect(() => {
     if (!demoOpen || typeof window === 'undefined') return
@@ -85,6 +120,7 @@ function Game() {
     demoOpen,
     onToggleDemo: () => setDemoOpen((o) => !o),
     onShift: (id: number) => {
+      clearDailyHash()
       setHelpOpen(false)
       setDemoOpen(false)
       setMode('shift')
@@ -102,16 +138,29 @@ function Game() {
       }
     },
     onDaily: () => {
+      clearDailyHash()
       setHelpOpen(false)
       setDemoOpen(false)
       setToday(localDate())
       setMode('daily')
       setRunKey((n) => n + 1)
     },
+    onEndless: () => {
+      clearDailyHash()
+      setHelpOpen(false)
+      setDemoOpen(false)
+      setMode('endless')
+      setRunKey((n) => n + 1)
+    },
   }
 
   if (mode === 'sandbox') return <SandboxRun nav={nav} hex={hex} onHex={setHex} />
-  const spec: ShiftSpec = mode === 'daily' ? { kind: 'daily', date: today } : { kind: 'campaign', id: shiftId }
+  const spec: ShiftSpec =
+    mode === 'daily'
+      ? { kind: 'daily', date: today }
+      : mode === 'endless'
+        ? { kind: 'endless' }
+        : { kind: 'campaign', id: shiftId }
   return (
     <ShiftRun
       key={`${mode}:${shiftId}:${runKey}`}
@@ -149,6 +198,7 @@ interface Nav {
   onShift: (id: number) => void
   onToggleSandbox: () => void
   onDaily: () => void
+  onEndless: () => void
 }
 
 function SandboxRun({ nav, hex, onHex }: { nav: Nav; hex: boolean; onHex: (h: boolean) => void }) {
@@ -292,6 +342,10 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
   const acceptSel = () => selectedId !== null && act({ type: 'AcceptAA', msg_id: selectedId })
   const rejectSel = () => selectedId !== null && act({ type: 'RejectAE', msg_id: selectedId, error_code: '' })
   const quarantineSel = () => selectedId !== null && act({ type: 'Quarantine', msg_id: selectedId })
+  const deadLetterSel = () => selectedId !== null && act({ type: 'RejectAR', msg_id: selectedId, reason: '' })
+  const refactorDebt = useCallback(() => {
+    act({ type: 'RefactorDebt' })
+  }, [act])
 
   const onBrush = useCallback(
     (d: Diagnostic) => {
@@ -373,7 +427,9 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
     const res =
       spec.kind === 'daily'
         ? recordDailyResult(progressRef.current, spec.date, snap)
-        : recordShiftResult(progressRef.current, spec.id, snap)
+        : spec.kind === 'endless'
+          ? recordEndlessResult(progressRef.current, snap)
+          : recordShiftResult(progressRef.current, spec.id, snap)
     onProgress(res.store)
     setPersonalBest(res.best)
   }, [over, snap, spec, onProgress])
@@ -436,6 +492,7 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
     else if (k === 'a' && tools.includes('Accept')) acceptSel()
     else if (k === 'e' && tools.includes('Reject')) rejectSel()
     else if (k === 'q' && tools.includes('Quarantine')) quarantineSel()
+    else if (k === 'd' && tools.includes('Quarantine')) deadLetterSel()
     else if (k === 's' && !view.userPaused && tools.includes('Sanitizer')) setBrush((b) => !b)
   }
   const keyHandlerRef = useRef(onKeyDown)
@@ -454,6 +511,11 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
     snap && info ? (
       <>
         <div className="stat" data-testid="stat-shift"><span className="k">Shift</span><span className="v">{info.name}</span></div>
+        {snap.wave > 0 && (
+          <div className="stat" data-testid="stat-wave" title={snap.wave_modifier}>
+            <span className="k">Wave</span><span className="v">{snap.wave}</span>
+          </div>
+        )}
         <div className="stat" data-testid="stat-clock"><span className="k">Clock</span><span className="v">{fmtClock(snap.clock_ms)}</span></div>
         <div className="stat" data-testid="stat-score" title={`Par ${snap.par_score}`}><span className="k">Score</span><span className="v">{snap.score}</span></div>
         <div className="stat" data-testid="stat-harm" title="Harm: bad data accepted"><span className="k">Harm</span><span className={`v pips${snap.harm > 0 ? ' bad' : ''}`}>{harmPips}</span></div>
@@ -492,7 +554,7 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
       <div className="col center">
         {info && (
           <div className="empty" data-testid="shift-banner" style={{ padding: 0 }}>
-            {info.name}: {info.scenario}
+            {info.name}: {snap && snap.wave > 0 && snap.wave_modifier ? `${snap.wave_modifier} — ${info.scenario}` : info.scenario}
             {view.userPaused && (
               <span className="paused-note" data-testid="paused-note">
                 {hasPipeline && (snap?.clock_ms ?? 0) === 0
@@ -533,6 +595,7 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
           onAccept={acceptSel}
           onReject={rejectSel}
           onQuarantine={quarantineSel}
+          onDeadLetter={deadLetterSel}
           onToggleBrush={() => setBrush((b) => !b)}
           patches={patches}
           debtCost={info?.tech_debt_enabled ? 15 : 0}
@@ -562,6 +625,7 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
               techDebtEnabled={info.tech_debt_enabled}
               autoHandled={view.autoHandled}
               deployError={deployError}
+              onRefactor={refactorDebt}
               onDeploy={deploy}
               onDraft={handleDraft}
             />
@@ -580,6 +644,9 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
             snap={snap}
             records={view.records}
             summary={view.summary}
+            mode={spec.kind === 'campaign' ? 'shift' : spec.kind}
+            dailyDate={spec.kind === 'daily' ? spec.date : undefined}
+            dailyStreak={spec.kind === 'daily' ? activeDailyStreak(progress.daily, spec.date) : undefined}
             personalBest={personalBest}
             nextShiftAvailable={mode === 'shift' && nav.playable.includes(shiftId + 1)}
             onRetry={onRetry}

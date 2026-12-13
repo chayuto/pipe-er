@@ -87,8 +87,8 @@ export function HelpModal({ onClose }: Props) {
             <span>Accept clean or repaired message (delivers to ER/Lab). Bad AA causes Harm.</span>
             <span><strong>AE Lever</strong> <kbd>E</kbd></span>
             <span>Reject broken/unrepairable message with clinical error ACK.</span>
-            <span><strong>Quarantine</strong> <kbd>Q</kbd></span>
-            <span>Send poison/corrupt message to quarantine chute safely (bouncing repairables loses par).</span>
+            <span><strong>Quarantine / AR DLQ</strong> <kbd>Q</kbd> / <kbd>D</kbd></span>
+            <span>Quarantine (<code>Q</code>) or Dead-Letter (<code>D</code>, emits <code>MSA|AR</code>) to stop poison retry storms.</span>
             <span><strong>Sanitizer</strong> <kbd>S</kbd></span>
             <span>Shift 2+: click a flagged stray delimiter to escape it in place (<code>\F\</code>).</span>
           </div>
@@ -105,8 +105,8 @@ export function HelpModal({ onClose }: Props) {
             <span>Transcodes raw <code>0x91</code>–<code>0x96</code> bytes into safe ASCII.</span>
             <span><strong>Trim extra pipe</strong></span>
             <span>Removes vendor schema drift extra separator (unlocks in Shift 5 via Vendor Pager).</span>
-            <span><strong>Route / Quarantine</strong></span>
-            <span>Auto-accepts clean messages or quarantines unrepairables. Live quick-patches add Tech Debt; <code>60+</code> causes parser stutter.</span>
+            <span><strong>Route / Refactor / Endless</strong></span>
+            <span>Auto-accept clean messages or route poison to Q/AR. Endless unlocks 5 slots; pause to refactor (-30 debt / -10 score).</span>
           </div>
         </section>
 
@@ -116,6 +116,7 @@ export function HelpModal({ onClose }: Props) {
             <span><kbd>A</kbd> AA Stamp</span>
             <span><kbd>E</kbd> AE Reject</span>
             <span><kbd>Q</kbd> Quarantine</span>
+            <span><kbd>D</kbd> AR Dead-letter</span>
             <span><kbd>S</kbd> Sanitizer brush</span>
             <span><kbd>X</kbd> Raw / Hex view</span>
             <span><kbd>J</kbd>/<kbd>K</kbd> or <kbd>↑</kbd>/<kbd>↓</kbd> Select queue</span>

@@ -20,9 +20,16 @@ export interface DailyProgress {
   datesWon: string[]
 }
 
+export interface EndlessProgress {
+  bestWave: number
+  bestScore: number
+  runs: number
+}
+
 export interface ProgressStore {
   shifts: Record<number, ShiftRecord>
   daily: DailyProgress
+  endless: EndlessProgress
   onboardingDismissed: boolean
 }
 
@@ -42,6 +49,11 @@ function emptyStore(): ProgressStore {
       bestStreak: 0,
       bestScore: 0,
       datesWon: [],
+    },
+    endless: {
+      bestWave: 0,
+      bestScore: 0,
+      runs: 0,
     },
     onboardingDismissed: false,
   }
@@ -109,6 +121,15 @@ export function loadProgress(): ProgressStore {
       }
     }
 
+    if (parsed.endless && typeof parsed.endless === 'object') {
+      const e = parsed.endless as Partial<EndlessProgress>
+      base.endless = {
+        bestWave: isNonNegInt(e.bestWave) ? e.bestWave : 0,
+        bestScore: isNonNegInt(e.bestScore) ? e.bestScore : 0,
+        runs: isNonNegInt(e.runs) ? e.runs : 0,
+      }
+    }
+
     base.onboardingDismissed = Boolean(parsed.onboardingDismissed)
     return base
   } catch {
@@ -145,6 +166,11 @@ function mergeStores(a: ProgressStore, b: ProgressStore): ProgressStore {
       bestStreak: Math.max(a.daily.bestStreak, b.daily.bestStreak),
       bestScore: Math.max(a.daily.bestScore, b.daily.bestScore),
       datesWon,
+    },
+    endless: {
+      bestWave: Math.max(a.endless.bestWave, b.endless.bestWave),
+      bestScore: Math.max(a.endless.bestScore, b.endless.bestScore),
+      runs: Math.max(a.endless.runs, b.endless.runs),
     },
     onboardingDismissed: a.onboardingDismissed || b.onboardingDismissed,
   }
@@ -264,6 +290,33 @@ export function recordDailyResult(
       bestScore,
       zeroHarm: snap.harm === 0,
       dailyStreak: nextStreak,
+    },
+  }
+}
+
+export function recordEndlessResult(
+  store: ProgressStore,
+  snap: TickSnapshot,
+): { store: ProgressStore; best: PersonalBestInfo } {
+  const base = mergeStores(store, loadProgress())
+  const wavesCleared = Math.max(0, snap.wave - 1)
+  const clampedScore = Math.max(0, Math.trunc(snap.score))
+  const isNewBestScore = wavesCleared > base.endless.bestWave || clampedScore > base.endless.bestScore
+  const nextStore: ProgressStore = {
+    ...base,
+    endless: {
+      bestWave: Math.max(base.endless.bestWave, wavesCleared),
+      bestScore: Math.max(base.endless.bestScore, clampedScore),
+      runs: base.endless.runs + 1,
+    },
+  }
+  saveProgress(nextStore)
+  return {
+    store: nextStore,
+    best: {
+      isNewBestScore,
+      bestScore: nextStore.endless.bestScore,
+      zeroHarm: wavesCleared > 0 && snap.harm === 0,
     },
   }
 }

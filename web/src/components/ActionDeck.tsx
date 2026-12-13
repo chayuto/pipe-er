@@ -17,6 +17,7 @@ interface Props {
   onAccept: () => void
   onReject: () => void
   onQuarantine: () => void
+  onDeadLetter?: () => void
   onToggleBrush: () => void
   /** Live quick-patches for the selected message. */
   patches: PatchOption[]
@@ -46,6 +47,11 @@ export function ActionDeck(p: Props) {
         {can('Quarantine') && (
           <button data-testid="btn-quarantine" className="act q" disabled={off} onClick={p.onQuarantine}>
             ✖ QUARANTINE<small>chute · <kbd>Q</kbd></small>
+          </button>
+        )}
+        {can('Quarantine') && p.onDeadLetter && (
+          <button data-testid="btn-ar" className="act ar" disabled={off} onClick={p.onDeadLetter} title="Reject with AR + Dead-Letter Queue (stops retry storms)">
+            ⛔ AR DLQ<small>stop retries · <kbd>D</kbd></small>
           </button>
         )}
         {can('Sanitizer') && (

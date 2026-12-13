@@ -10,6 +10,7 @@ const META: Record<FloorEventKind, { g: string; tone: 'good' | 'bad' | 'warn' }>
   BedsLocked: { g: '✖', tone: 'bad' },
   CmoStress: { g: '▲', tone: 'warn' },
   RetryStorm: { g: '▲', tone: 'warn' },
+  WaveCleared: { g: '★', tone: 'good' },
 }
 
 interface Props {
@@ -32,6 +33,7 @@ export function FloorPanel({ events, snap }: Props) {
             <span>Caught</span><span>{snap.caught}</span>
             <span>Bounced</span><span>{snap.bounced}</span>
             <span>False rejects</span><span>{snap.false_rejects}</span>
+            {snap.dead_lettered > 0 && <><span>Dead-lettered (AR)</span><span data-testid="stat-dlq">{snap.dead_lettered}</span></>}
             <span>Progress</span><span>{snap.resolved}/{snap.total}</span>
           </div>
         </section>
