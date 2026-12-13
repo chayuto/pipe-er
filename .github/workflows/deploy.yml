@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: pages-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -55,7 +55,9 @@ jobs:
           echo "$PWD/binaryen-${BINARYEN_VERSION}/bin" >> "$GITHUB_PATH"
 
       - name: Build WASM (fails if gzip > 80 KB)
-        run: scripts/build-wasm.sh
+        run: |
+          echo "### WASM Bundle Size" >> "$GITHUB_STEP_SUMMARY"
+          scripts/build-wasm.sh
 
       - uses: pnpm/action-setup@v4
         with:
@@ -76,6 +78,21 @@ jobs:
 
       - name: Build
         run: pnpm --dir web build
+
+      - name: TS unit tests
+        run: pnpm --dir web test:unit
+
+      - name: Cache Playwright Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+
+      - name: Install Playwright Chromium
+        run: pnpm --dir web exec playwright install --with-deps chromium
+
+      - name: Playwright E2E tests
+        run: pnpm --dir web test:e2e
 
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
