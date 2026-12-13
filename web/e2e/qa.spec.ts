@@ -940,4 +940,116 @@ test.describe('Pipe ER QA Matrix', () => {
     await expect(page.getByTestId('btn-copy-desktop-link')).toContainText('Copied')
     expect(errors).toEqual([])
   })
+
+  test('Stage 2: Endless mode escalates Wave 1 to Wave 2, AR DLQ emits MSA|AR, and Pareto persists', async ({ page }) => {
+    const errors = watchErrors(page)
+    await page.clock.install()
+    await waitForEngine(page)
+
+    await page.getByTestId('tab-endless').click()
+    await page.getByTestId('pipeline-builder').waitFor({ state: 'visible' })
+    await expect(page.getByTestId('stat-wave')).toHaveText(/1/)
+
+    // Endless unlocks 5 rule slots: deploy all 4 transforms + Route(Clean -> AA)
+    await page.getByTestId('pipeline-add-normalize').click()
+    await page.getByTestId('pipeline-add-escape').click()
+    await page.getByTestId('pipeline-add-win1252').click()
+    await page.getByTestId('pipeline-add-trim').click()
+    await page.getByTestId('pipeline-add-route-aa').click()
+    await page.getByTestId('pipeline-deploy').click()
+    await page.keyboard.press(' ')
+
+    let sawArAck = false
+    for (let i = 0; i < 80; i++) {
+      if ((await page.getByTestId('stat-wave').innerText()).includes('2')) break
+      const cards = page.locator('[data-testid^="queue-card-"]')
+      if ((await cards.count()) > 0) {
+        await page.keyboard.press('d')
+        if (!sawArAck) {
+          const ack = await page.getByTestId('last-action-ack').innerText()
+          if (ack.includes('MSA|AR|')) sawArAck = true
+        }
+      }
+      await advance(page, 800)
+    }
+
+    expect(sawArAck).toBe(true)
+    await expect(page.getByTestId('stat-dlq')).toBeVisible()
+    await expect(page.getByTestId('stat-wave')).toContainText('2')
+    await expect(page.getByTestId('floor-live')).toContainText(/Wave 1 cleared/i)
+
+    // Intentionally cause buffer overflow by pausing, clearing pipeline? Simpler: idle until LostBufferOverflow
+    for (let i = 0; i < 120; i++) {
+      if (await page.getByTestId('end-card').isVisible()) break
+      await advance(page, 1000)
+    }
+    await expect(page.getByTestId('end-card')).toHaveAttribute('data-status', 'LostBufferOverflow')
+    await expect(page.getByTestId('end-status')).toContainText('1 wave cleared')
+    await expect(page.getByTestId('end-pareto')).toBeVisible()
+    await expect(page.getByTestId('end-pareto')).toContainText('Waves cleared')
+
+    await page.reload()
+    await page.getByTestId('stat-clock').waitFor({ state: 'visible' })
+    await expect(page.getByTestId('endless-best')).toContainText('·W1')
+    expect(errors).toEqual([])
+  })
+
+  test('Stage 2: Refactor pays down tech debt while paused; #daily hash & emoji share card copy cleanly', async ({ page }) => {
+    const errors = watchErrors(page)
+    await page.clock.install()
+    await waitForEngine(page)
+
+    // 1. Shift 4 slot 0 (Fixture 4A) quick patch (+15 debt), pause, Refactor -> debt 0
+    await page.getByTestId('shift-tab-4').click()
+    await page.getByTestId('pipeline-builder').waitFor({ state: 'visible' })
+    await page.keyboard.press(' ') // start running
+    await advance(page, 200)
+    await page.getByTestId('patch-btn-TranscodeWin1252ToAscii').click()
+    await expect(page.getByTestId('stat-debt')).toContainText('15')
+    await page.keyboard.press(' ') // pause to enable Refactor
+    await page.getByTestId('btn-refactor').click()
+    await expect(page.getByTestId('stat-debt')).toContainText('0')
+
+    // 2. #daily=2026-12-12 hash deep-link & emoji share card vs plain summary
+    await page.goto('./#daily=2026-12-12')
+    await page.getByTestId('pipeline-builder').waitFor({ state: 'visible' })
+    await expect(page.getByTestId('tab-daily')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('shift-banner')).toContainText(/ER Admissions|Core Lab|Pathology & Wards/)
+    await page.keyboard.press(' ')
+    expect(await triageLoop(page, 'win', 160)).toBe('Won')
+
+    await expect(page.getByTestId('end-emoji-preview')).toBeVisible()
+    await expect(page.getByTestId('end-emoji-preview')).toContainText('Pipe ER 2026-12-12')
+    await expect(page.getByTestId('end-emoji-preview')).toContainText('🟩')
+
+    await page.evaluate(() => {
+      ;(window as unknown as { __copiedTexts: string[] }).__copiedTexts = []
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (s: string) => {
+            ;(window as unknown as { __copiedTexts: string[] }).__copiedTexts.push(s)
+          },
+        },
+      })
+    })
+    await page.getByTestId('btn-copy-emoji').click()
+    await expect(page.getByTestId('copy-emoji-status')).toContainText('✔ emoji copied')
+    await page.getByTestId('btn-copy-plain').click()
+    await expect(page.getByTestId('copy-plain-status')).toContainText('✔ plain copied')
+    await page.getByTestId('btn-copy-share').click()
+    await expect(page.getByTestId('copy-status')).toContainText('✔ copied')
+
+    const copiedTexts = await page.evaluate(() => (window as unknown as { __copiedTexts: string[] }).__copiedTexts)
+    expect(copiedTexts[0]).toContain('Pipe ER 2026-12-12')
+    expect(copiedTexts[0]).toContain('#daily=2026-12-12')
+    expect(copiedTexts[1]).toContain('[AA]')
+    expect(copiedTexts[2]).toMatch(/^Pipe ER 2026-12-12 \| 0 Harm \| /)
+
+    // Clicking top-bar Daily tab clears #daily=2026-12-12 and switches to today's local date
+    await page.getByTestId('tab-daily').click()
+    await page.getByTestId('pipeline-builder').waitFor({ state: 'visible' })
+    expect(await page.evaluate(() => window.location.hash)).toBe('')
+    expect(errors).toEqual([])
+  })
 })

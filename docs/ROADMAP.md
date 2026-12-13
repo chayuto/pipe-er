@@ -331,12 +331,12 @@ Each item names its research source so a future agent can read just that section
 
 | ID | Item | Notes | Source |
 |---|---|---|---|
-| BL-1 | AR vs AE semantics + dead-letter queue | AE → sender retries; AR + DLQ stops a retry storm; duplicate MSH-10 → AA. Core already has `AckCode::AR`. | triage spec §1 (M12), Shift 2 |
+| ~~BL-1~~ | **Done (Stage 2)** AR vs AE semantics + dead-letter queue | `RejectAR` (`MSA\|AR` + `+5` storm bonus), `RouteAction::DeadLetter`, `stat-dlq`, `D` hotkey / `AR DLQ` button. | triage spec §1 (M12), Shift 2 |
 | BL-2 | More bug kinds (M01–M12 taxonomy) | New: welded MLLP frames, raw CR in free text, OBR schema drift, explicit `""` null, missing assigning authority / ADT^A40, DST timestamp ambiguity, duplicate retries. Map existing `BugKind`s first. Add golden fixtures to `docs/FIXTURES.md` for each — **rename hospitals/vendors to fictional names**. | triage spec §1–§2 |
-| BL-3 | 6-block pipeline (B1–B6) + per-block quick patches + refactor window + audit grade | Would replace the 5-rule rail; needs a SPEC revision. | triage spec §3 |
-| BL-4 | Procedural daily grammar | 3 departments, 4 traffic curves, one bug per layer, exclusion pairs, full-year solvability test — implement in Rust with SplitMix64, not cyrb128/sfc32. | triage spec §5 |
-| BL-5 | Endless mode + Pareto metrics | Waves, escalation modifiers, waves/clean/tech-debt/blocks axes. | triage spec §5 |
-| BL-6 | Emoji share card + plain-text variant | Lines 20–28 chars; legend shown in UI only. | launch doc §4 |
+| BL-3 | 6-block pipeline (B1–B6) + per-block quick patches + refactor window + audit grade | Paused Tech Debt **Refactor** (`RefactorDebt`, -30 debt / -10 score) shipped in Stage 2; remaining 6-block/audit-grade redesign stays post-v1. | triage spec §3 |
+| ~~BL-4~~ | **Done (Stage 2)** Procedural daily grammar | 3 departments, 4 traffic curves, 1 poison + 2 repairables (<= 4 slots), `daily_365_days_are_solvable` verified across all 365 days of 2026 in Rust. | triage spec §5 |
+| ~~BL-5~~ | **Done (Stage 2)** Endless mode + Pareto metrics | `ShiftEngine::endless` (5 slots, escalating waves & modifiers, `WaveCleared` events) + `EndCard` Pareto metrics & `localStorage` best wave. | triage spec §5 |
+| ~~BL-6~~ | **Done (Stage 2)** Emoji share card + plain-text variant | `web/src/engine/shareCard.ts`, Copy Emoji Card + Copy Plain Grid + `#daily=YYYY-MM-DD` deep-link support. | launch doc §4 |
 | BL-7 | `#puzzle=v1.` shareable custom shifts | URL fragment only; `CompressionStream('deflate-raw')` + base64url; composer with length meter. | launch doc §4 |
 | BL-8 | PHI scrubber (Rust) | Pseudonymize PID-3/5/7/11/13/19; on by default before any share; also a Sandbox button. Prerequisite for BL-7. | launch doc §4, triage spec §4 |
 | BL-9 | Richer X-Ray dictionary | MRG, ERR, more PV1/OBR/ORC fields. Write labels in your own words — do not copy HL7 spec tables (HL7 IP policy). | triage spec §4 |
@@ -475,3 +475,10 @@ Append newest at the bottom. Format: `YYYY-MM-DD · task · result · commands �
   4. Narrow-viewport interactive teaser (`BL-10`, `NarrowTeaser.tsx`): synthetic Shift-2 stray-pipe X-Ray tap demo + copy link button inside `.viewport-notice`.
   - Independent diff review caught 10 issues (including `TEASER_SAMPLE` 11-vs-12 OBX field count, HelpModal backdrop/focus-trap/auto-pause edges, `pendingRules` sync, `React.memo` on `XRayInspector`, idle Canvas `rAF`, `progress.ts` streak/tab-merge guards), all fixed and re-verified.
   - **Verification:** `cargo test --workspace` (56 pass) · `cargo clippy --workspace --all-targets -- -D warnings` clean · `scripts/build-wasm.sh` **60,115 B gz** (131,634 B raw) · `pnpm --dir web typecheck && build` (JS 92.78 KB gz, CSS 3.52 KB gz) · `pnpm --dir web test:e2e` (**14/14 pass** in 13.5s, 0 console/page errors).
+- 2026-12-13 · Expansion Stage 2 (Endless mode, procedural Daily grammar, AR DLQ, Refactor, Emoji share cards — BL-1, BL-4, BL-5, BL-6) · done ·
+  Implemented Stage 2 engine, WASM bridge, and UI upgrades:
+  1. Rust engine (`crates/hl7-core`): added Endless Escalation (`ShiftEngine::endless`, 5 rule slots, escalating wave modifiers & `WaveCleared`), procedural Daily grammar (3 departments × 4 traffic curves × 1 poison + 2 repairables), `AR` Dead-Letter Queue (`RejectAR` + `RouteAction::DeadLetter` + `+5` retry-storm bonus), and mid-shift debt Refactor (`RefactorDebt`, -30 debt / -10 score while paused). Added `daily_365_days_are_solvable` + `endless_oracle_clears_multiple_waves`.
+  2. WASM facade (`crates/hl7-wasm`): hand-parsed `RejectAR`, `RefactorDebt`, `DeadLetter`, and `WasmShift::endless` without serde `Deserialize`.
+  3. Web UI (`web/src/`): added `Endless` tab & `stat-wave`, `AR DLQ` (`D`) & `btn-refactor`, `shareCard.ts` (`Copy Emoji Card` + `Copy Plain Grid` + legend), `end-pareto`, `progress.ts` Endless best-wave persistence, and `#daily=YYYY-MM-DD` initial + `hashchange` deep-linking.
+  - Independent diff review caught 5 issues (`endless_wave_plan`/`base_secs` checked arithmetic, `#daily=` hash trapping Daily tab, lost/backdated streak in emoji card, empty `.end-mastery` in Endless, 0-record emoji copy / `buildPlainCard` wiring), all fixed and re-verified.
+  - **Verification:** `cargo test --workspace` (61 pass: 28 unit, 9 golden, 20 headless incl. 365 daily seeds & multi-wave Endless, 4 robustness) · `cargo clippy --workspace --all-targets -- -D warnings` clean · `scripts/build-wasm.sh` **62,556 B gz** (136,979 B raw, limit 81,920 B) · `pnpm --dir web typecheck && build` (JS 94.76 KB gz, CSS 3.63 KB gz) · `pnpm --dir web test:e2e` (**16/16 pass** in 16.0s, 0 console/page errors).
