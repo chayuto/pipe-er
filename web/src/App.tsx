@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAudio } from './audio/useAudio'
 import { ActionDeck, type PatchOption } from './components/ActionDeck'
+import { CustomPuzzleRun } from './components/CustomPuzzleRun'
 import { DelimiterView } from './components/DelimiterView'
 import { EndCard } from './components/EndCard'
 import { FloorPanel } from './components/FloorPanel'
@@ -14,6 +15,7 @@ import { VendorChat } from './components/VendorChat'
 import { XRayInspector } from './components/XRayInspector'
 import { localDate } from './engine/clipboard'
 import { guardKey } from './engine/keys'
+import { decodePuzzle, type CustomPuzzle } from './engine/puzzleCodec'
 import {
   activeDailyStreak,
   dismissOnboarding,
@@ -47,7 +49,7 @@ export function App() {
   return <Game />
 }
 
-type Mode = 'shift' | 'sandbox' | 'daily' | 'endless'
+type Mode = 'shift' | 'sandbox' | 'daily' | 'endless' | 'puzzle'
 
 function parseDailyHash(): string | null {
   if (typeof window === 'undefined') return null
@@ -61,16 +63,25 @@ function parseDailyHash(): string | null {
   return d
 }
 
-function clearDailyHash(): void {
-  if (typeof window !== 'undefined' && window.location.hash.startsWith('#daily=')) {
+function clearHashPrefix(prefix: string): void {
+  if (typeof window !== 'undefined' && window.location.hash.startsWith(prefix)) {
     window.history.replaceState(null, '', window.location.pathname + window.location.search)
   }
+}
+
+function clearDailyHash(): void {
+  clearHashPrefix('#daily=')
+}
+
+function clearPuzzleHash(): void {
+  clearHashPrefix('#puzzle=')
 }
 
 /** Owns only navigation. Every run is a keyed child, so a restart resets all per-run state at once. */
 function Game() {
   const initialDaily = useMemo(() => parseDailyHash(), [])
-  const [mode, setMode] = useState<Mode>(() => (initialDaily ? 'daily' : 'shift'))
+  const initialPuzzle = useMemo(() => typeof window !== 'undefined' && window.location.hash.startsWith('#puzzle='), [])
+  const [mode, setMode] = useState<Mode>(() => (initialPuzzle ? 'puzzle' : initialDaily ? 'daily' : 'shift'))
   const [shiftId, setShiftId] = useState(1)
   const [runKey, setRunKey] = useState(0)
   const [hex, setHex] = useState(false)
@@ -81,20 +92,57 @@ function Game() {
   const [progress, setProgress] = useState<ProgressStore>(() => loadProgress())
   const [helpOpen, setHelpOpen] = useState(false)
   const [demoOpen, setDemoOpen] = useState(false)
+  const [customPuzzle, setCustomPuzzle] = useState<{ puzzle: CustomPuzzle; hash: string } | null>(null)
+  const [puzzleError, setPuzzleError] = useState<string | null>(null)
+  const hashSeqRef = useRef(0)
+  const modeRef = useRef(mode)
+  modeRef.current = mode
 
-  useEffect(() => {
-    const onHash = () => {
-      const d = parseDailyHash()
-      if (!d) return
+  const loadHash = useCallback(() => {
+    if (typeof window === 'undefined') return
+    const seq = ++hashSeqRef.current
+    const h = window.location.hash
+    if (h.startsWith('#puzzle=')) {
       setHelpOpen(false)
       setDemoOpen(false)
+      setPuzzleError(null)
+      decodePuzzle(h).then((p) => {
+        if (hashSeqRef.current !== seq || window.location.hash !== h) return
+        if (p) {
+          setCustomPuzzle({ puzzle: p, hash: h })
+          setPuzzleError(null)
+          setMode('puzzle')
+        } else {
+          setCustomPuzzle(null)
+          setPuzzleError('Could not decode custom puzzle URL (#puzzle=v1. link may be corrupted or truncated).')
+          setMode('puzzle')
+        }
+      })
+      return
+    }
+    const d = parseDailyHash()
+    if (d) {
+      setHelpOpen(false)
+      setDemoOpen(false)
+      setPuzzleError(null)
       setToday(d)
       setMode('daily')
       setRunKey((n) => n + 1)
+      return
     }
-    window.addEventListener('hashchange', onHash)
-    return () => window.removeEventListener('hashchange', onHash)
+    if (h === '' && (modeRef.current === 'puzzle' || modeRef.current === 'daily')) {
+      setPuzzleError(null)
+      setCustomPuzzle(null)
+      setMode('shift')
+      setRunKey((n) => n + 1)
+    }
   }, [])
+
+  useEffect(() => {
+    loadHash()
+    window.addEventListener('hashchange', loadHash)
+    return () => window.removeEventListener('hashchange', loadHash)
+  }, [loadHash])
 
   useEffect(() => {
     if (!demoOpen || typeof window === 'undefined') return
@@ -121,6 +169,8 @@ function Game() {
     onToggleDemo: () => setDemoOpen((o) => !o),
     onShift: (id: number) => {
       clearDailyHash()
+      clearPuzzleHash()
+      setPuzzleError(null)
       setHelpOpen(false)
       setDemoOpen(false)
       setMode('shift')
@@ -128,10 +178,12 @@ function Game() {
       setRunKey((n) => n + 1)
     },
     onToggleSandbox: () => {
+      clearPuzzleHash()
+      setPuzzleError(null)
       setHelpOpen(false)
       setDemoOpen(false)
       if (mode === 'sandbox') {
-        setMode(prevMode)
+        setMode(prevMode === 'puzzle' ? 'shift' : prevMode)
       } else {
         setPrevMode(mode)
         setMode('sandbox')
@@ -139,6 +191,8 @@ function Game() {
     },
     onDaily: () => {
       clearDailyHash()
+      clearPuzzleHash()
+      setPuzzleError(null)
       setHelpOpen(false)
       setDemoOpen(false)
       setToday(localDate())
@@ -147,6 +201,8 @@ function Game() {
     },
     onEndless: () => {
       clearDailyHash()
+      clearPuzzleHash()
+      setPuzzleError(null)
       setHelpOpen(false)
       setDemoOpen(false)
       setMode('endless')
@@ -154,7 +210,65 @@ function Game() {
     },
   }
 
-  if (mode === 'sandbox') return <SandboxRun nav={nav} hex={hex} onHex={setHex} />
+  if (mode === 'puzzle') {
+    if (puzzleError) {
+      return (
+        <Shell {...nav} active="sandbox">
+          <div className="col" />
+          <div className="col center">
+            <div className="panel" data-testid="puzzle-error">
+              <h2>Invalid Puzzle Link</h2>
+              <p className="toast bad">{puzzleError}</p>
+              <button type="button" className="btn primary" onClick={() => nav.onShift(1)}>
+                Return to Shift 1
+              </button>
+            </div>
+          </div>
+          <div className="col" />
+        </Shell>
+      )
+    }
+    if (!customPuzzle) {
+      return (
+        <Shell {...nav} active="sandbox">
+          <div className="col" />
+          <div className="col center">
+            <div className="panel" data-testid="puzzle-loading">
+              <h2>Custom Puzzle</h2>
+              <div className="empty">Decoding custom puzzle…</div>
+            </div>
+          </div>
+          <div className="col" />
+        </Shell>
+      )
+    }
+    return (
+      <CustomPuzzleRun
+        puzzle={customPuzzle.puzzle}
+        hash={customPuzzle.hash}
+        nav={nav}
+        hex={hex}
+        onHex={setHex}
+        onExit={() => nav.onShift(1)}
+      />
+    )
+  }
+
+  if (mode === 'sandbox') {
+    return (
+      <SandboxRun
+        nav={nav}
+        hex={hex}
+        onHex={setHex}
+        onPlayPuzzle={(puzzle, hash) => {
+          window.history.replaceState(null, '', hash)
+          setCustomPuzzle({ puzzle, hash })
+          setPuzzleError(null)
+          setMode('puzzle')
+        }}
+      />
+    )
+  }
   const spec: ShiftSpec =
     mode === 'daily'
       ? { kind: 'daily', date: today }
@@ -201,7 +315,17 @@ interface Nav {
   onEndless: () => void
 }
 
-function SandboxRun({ nav, hex, onHex }: { nav: Nav; hex: boolean; onHex: (h: boolean) => void }) {
+function SandboxRun({
+  nav,
+  hex,
+  onHex,
+  onPlayPuzzle,
+}: {
+  nav: Nav
+  hex: boolean
+  onHex: (h: boolean) => void
+  onPlayPuzzle: (puzzle: CustomPuzzle, hash: string) => void
+}) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (nav.helpOpen && e.key === 'Escape' && !e.repeat) {
@@ -232,7 +356,7 @@ function SandboxRun({ nav, hex, onHex }: { nav: Nav; hex: boolean; onHex: (h: bo
         <div className="empty">Sandbox: no queue. Paste any HL7 v2 message to X-Ray it.</div>
       </div>
       <div className="col center">
-        <SandboxMode hex={hex} onHex={onHex} />
+        <SandboxMode hex={hex} onHex={onHex} onPlayPuzzle={onPlayPuzzle} />
         {nav.helpOpen && <HelpModal onClose={nav.onCloseHelp} />}
       </div>
       <div className="col" />
@@ -544,7 +668,7 @@ function ShiftRun({ spec, mode, nav, progress, onProgress, hex, onHex, onRetry, 
     !over
 
   return (
-    <Shell {...nav} active={mode} stats={stats}>
+    <Shell {...nav} active={spec.kind === 'campaign' ? 'shift' : spec.kind} stats={stats}>
       <div className="col">
         {snap && (
           <QueueFeed queue={queue} bufferCap={snap.buffer_cap} selectedId={selectedId} inspected={inspected} onSelect={setSelectedId} />

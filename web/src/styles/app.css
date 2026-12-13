@@ -229,3 +229,14 @@ textarea.paste { width: 100%; min-height: 170px; resize: vertical; background: v
 .emoji-share-box { margin-top: 8px; }
 .emoji-preview { margin: 4px 0; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); font: 12px/1.4 var(--font-mono); color: var(--text); white-space: pre-wrap; max-width: 420px; }
 .emoji-legend { font-size: 11px; color: var(--text-dim); }
+
+/* Stage 3: Sandbox Diff & Custom Puzzle Composer */
+.samples .spacer { flex: 1; }
+.diff-view { background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 8px; font: 12px/1.5 var(--font-mono); max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+.diff-line.del { color: var(--harm); background: rgb(255 107 132 / 10%); }
+.diff-line.add { color: var(--aa); background: rgb(46 229 157 / 10%); }
+.diff-line.same { color: var(--text-dim); }
+.composer-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
+.composer-row input, .composer-row select { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 3px; padding: 3px 6px; font: 12px var(--font-mono); }
+.composer-row label { display: flex; gap: 6px; align-items: center; }
+.verdict.warn { color: var(--ae); }
