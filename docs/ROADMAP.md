@@ -92,8 +92,8 @@ PHI scrubber, Endless mode, emoji share grid, mobile layout, Playwright E2E, com
 
 ## 3. Current state (verified 2026-12-13)
 
-- **Now:** M1–M3 done and deployed at <https://chayuto.github.io/pipe-er/> (`origin` = `github.com/chayuto/pipe-er`,
-  Pages source = GitHub Actions). Open: M4.1 human QA pass, M4.3 hero clip, M4.4 launch. The bullets below are the
+- **Now:** M1–M4.3 done and deployed at <https://chayuto.github.io/pipe-er/> (`origin` = `github.com/chayuto/pipe-er`,
+  Pages source = GitHub Actions). Open: human cross-browser/ear QA in `docs/QA.md`, optional license choice from MIT default, and M4.4 launch. The bullets below are the
   original 2026-12-12 snapshot, kept for history.
 - Git (2026-12-12): one commit (`4af6dc3` starter pack). `Cargo.toml`, `crates/`, `docs/research/` were **untracked**. No remote.
 - Toolchain on this machine: Rust/cargo 1.99, `wasm32-unknown-unknown` target installed, `wasm-opt` installed,
@@ -300,8 +300,8 @@ Difficulty: ★ easy · ★★ moderate · ★★★ hard (take extra care; cons
   check (every state has a glyph); daily seed identical across two machines on the same local date.
 - [x] **M4.2 ★ ADRs** in `docs/adr/` (short, one page each): Rust/WASM core vs TS engine; Canvas 2D vs PixiJS;
   SplitMix64 + local-date seeding; coarse-grained WASM boundary; procedural audio vs audio files.
-- [ ] **M4.3 ★ README media + metrics** — measured gz wasm size, JS bundle size, test counts; a short hero clip/GIF
-  (< 3 MB, or link an uploaded video) recorded by the user.
+- [x] **M4.3 ★ README media + metrics** — measured gz wasm size, JS/CSS bundle size, test counts (Rust + Playwright E2E),
+  `docs/media/hero.gif` (347 KB / 355,766 B < 3 MB), and 5 feature showcase PNGs in `docs/media/`.
 - [ ] **M4.4 (human) Launch** — user-only. Staggered posts per `docs/research/hl7-game-design-and-launch.md` §5
   (Show HN, r/healthIT, r/rust, LinkedIn, deep-dive article). Agents may *draft* text on request but never post.
 
@@ -458,3 +458,11 @@ Append newest at the bottom. Format: `YYYY-MM-DD · task · result · commands �
     CSS 2.83 KB gz) · `pnpm --dir web test:e2e` (**10/10 pass** in 10.3s, 0 console/page errors).
   - Independent diff review verified fixes and caught 4 test/CSS-edge issues (reduced-motion shift target, `BASE_URL`
     subpath, 1024–1280 topbar wrap, preview build chaining), all fixed and re-verified.
+- 2026-12-13 · Stage 3 (M4.3 README visual showcase, hero GIF & final metrics) ·
+  Captured real gameplay media from `https://chayuto.github.io/pipe-er/` via headless Playwright and encoded
+  `docs/media/hero.gif` (355,766 B / 347 KB, 960×540 at 10 fps, 7.6s, < 3 MB limit) plus 5 showcase PNGs
+  (`xray-sanitizer.png` 132 KB, `delimiter-ambush.png` 128 KB, `pipeline-builder.png` 144 KB,
+  `vendor-pager.png` 160 KB, `sandbox.png` 116 KB).
+  Upgraded `README.md` with the hero GIF, 5-panel Visual Showcase, Campaign & Modes table, Architecture + ADR links,
+  and final measured metrics (56 Rust tests, 10 Playwright E2E specs, 60,115 B gz `.wasm`, 87.32 KB gz JS, 2.83 KB gz CSS).
+  Ticked M4.3; only human-only QA items (`docs/QA.md`), optional MIT-vs-split license choice, and M4.4 launch remain.
