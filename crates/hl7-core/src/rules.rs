@@ -37,6 +37,7 @@ pub enum RouteAction {
     Accept,
     Reject,
     Quarantine,
+    DeadLetter,
 }
 
 /// Composable pipeline blocks (max 5 in v1).

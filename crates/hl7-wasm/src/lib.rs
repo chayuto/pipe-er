@@ -70,6 +70,7 @@ fn parse_route_action(v: &JsValue) -> Result<RouteAction, JsValue> {
         Some("Accept") => Ok(RouteAction::Accept),
         Some("Reject") => Ok(RouteAction::Reject),
         Some("Quarantine") => Ok(RouteAction::Quarantine),
+        Some("DeadLetter") => Ok(RouteAction::DeadLetter),
         _ => Err(err("unknown route action")),
     }
 }
@@ -110,6 +111,10 @@ fn parse_action(v: &JsValue) -> Result<ShiftAction, JsValue> {
             error_code: get(v, "error_code")?.as_string().unwrap_or_default(),
         }),
         "Quarantine" => Ok(ShiftAction::Quarantine { msg_id: get_u32(v, "msg_id")? }),
+        "RejectAR" => Ok(ShiftAction::RejectAR {
+            msg_id: get_u32(v, "msg_id")?,
+            reason: get(v, "reason")?.as_string().unwrap_or_default(),
+        }),
         "SanitizeSpan" => Ok(ShiftAction::SanitizeSpan {
             msg_id: get_u32(v, "msg_id")?,
             byte_start: get_u32(v, "byte_start")?,
@@ -119,6 +124,7 @@ fn parse_action(v: &JsValue) -> Result<ShiftAction, JsValue> {
             Ok(ShiftAction::ApplyPatch { msg_id: get_u32(v, "msg_id")?, rule: parse_rule(&get(v, "rule")?)? })
         }
         "SetPipelineRules" => Ok(ShiftAction::SetPipelineRules { rules: parse_rules(&get(v, "rules")?)? }),
+        "RefactorDebt" => Ok(ShiftAction::RefactorDebt),
         "SendVendorReceipt" => Ok(ShiftAction::SendVendorReceipt {
             msg_id: get_u32(v, "msg_id")?,
             byte_start: get_u32(v, "byte_start")?,
@@ -170,6 +176,11 @@ impl WasmShift {
     /// The Daily Seeded Shift for a local `YYYY-MM-DD` date.
     pub fn daily(date: &str) -> Result<WasmShift, JsValue> {
         ShiftEngine::daily(date).map(|engine| WasmShift { engine }).map_err(err)
+    }
+
+    /// Endless Escalation mode (`seed` is a JS `BigInt`).
+    pub fn endless(seed: u64) -> WasmShift {
+        WasmShift { engine: ShiftEngine::endless(seed) }
     }
 
     pub fn info(&self) -> Result<JsValue, JsValue> {

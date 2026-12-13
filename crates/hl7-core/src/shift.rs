@@ -32,9 +32,13 @@ const STUTTER_MS: u32 = 1_000;
 
 const SCORE_DELIVERED: i32 = 10;
 const SCORE_CAUGHT: i32 = 15;
+const SCORE_STORM_BONUS: i32 = 5;
 const SCORE_BOUNCED: i32 = -3;
 const SCORE_FALSE_REJECT: i32 = -10;
 const SCORE_HARM: i32 = -25;
+const REFACTOR_DEBT_REDUCTION: u32 = 30;
+const REFACTOR_SCORE_COST: i32 = -10;
+const ENDLESS_ID: u8 = 255;
 /// Share of the best possible score needed to win.
 const PAR_PCT: i32 = 85;
 /// Longest receipt span the vendor will look at.
@@ -144,6 +148,7 @@ pub enum FloorEventKind {
     BedsLocked,
     CmoStress,
     RetryStorm,
+    WaveCleared,
 }
 
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -180,6 +185,12 @@ pub enum ShiftAction {
     Quarantine {
         msg_id: u32,
     },
+    /// Send to Dead-Letter Queue (`MSA|AR|...`), stopping retry storms cleanly.
+    RejectAR {
+        msg_id: u32,
+        #[cfg_attr(feature = "serde", serde(default))]
+        reason: String,
+    },
     SanitizeSpan {
         msg_id: u32,
         byte_start: u32,
@@ -194,6 +205,8 @@ pub enum ShiftAction {
     SetPipelineRules {
         rules: Vec<PipelineRule>,
     },
+    /// Pay down accumulated tech debt while paused at a small score cost.
+    RefactorDebt,
     SendVendorReceipt {
         msg_id: u32,
         byte_start: u32,
@@ -254,6 +267,9 @@ pub struct TickSnapshot {
     pub caught: u32,
     pub bounced: u32,
     pub false_rejects: u32,
+    pub dead_lettered: u32,
+    pub wave: u32,
+    pub wave_modifier: String,
     pub rules: Vec<PipelineRule>,
     pub trim_unlocked: bool,
     pub new_events: Vec<FloorEvent>,
@@ -424,6 +440,8 @@ const SPECS: [Spec; 5] = [
 const DAILY_ID: u8 = 0;
 const DAILY_BUGS: [BugKind; 6] =
     [MissingPatientId, MllpUnterminated, UnescapedObx5, CustomDelimiter, Win1252Bytes, SchemaDrift];
+const DAILY_POISON: [BugKind; 2] = [MissingPatientId, MllpUnterminated];
+const DAILY_REPAIRABLE: [BugKind; 4] = [UnescapedObx5, CustomDelimiter, Win1252Bytes, SchemaDrift];
 const REPAIRABLE_LAYERS: [BugKind; 3] = [UnescapedObx5, CustomDelimiter, Win1252Bytes];
 
 /// Scripted Shift 5 pager traffic: `(time ms, from, text)`.
@@ -500,36 +518,108 @@ fn campaign_plan(s: &Spec) -> Plan {
     }
 }
 
-fn daily_plan(rng: &mut SplitMix64) -> Plan {
-    // Draw 2 or 3 distinct bug kinds.
-    let mut kinds = DAILY_BUGS.to_vec();
-    for i in (1..kinds.len()).rev() {
-        let j = rng.below(u32::try_from(i + 1).unwrap_or(1)) as usize;
-        kinds.swap(i, j);
+fn build_spawn_times(count: usize, base_ms: u64, curve: u32) -> Vec<u64> {
+    let mut times = Vec::with_capacity(count);
+    let mut t = base_ms;
+    for i in 0..count {
+        times.push(t);
+        let gap = match curve {
+            // 1: Morning Rush (fast first half, calmer second half)
+            1 => if i < count / 2 { 1_800 } else { 3_200 },
+            // 2: Double Surge (two bursts separated by breathing room)
+            2 => if (1..=4).contains(&i) || (10..=13).contains(&i) { 1_500 } else { 3_400 },
+            // 3: Wave Burst (alternating cadence)
+            3 => if i % 2 == 0 { 1_400 } else { 3_800 },
+            // 0: Steady
+            _ => 2_800,
+        };
+        t += gap;
     }
-    kinds.truncate(2 + rng.below(2) as usize);
+    times
+}
+
+fn daily_plan(rng: &mut SplitMix64) -> (Plan, Vec<u64>) {
+    const DEPTS: [&str; 3] = ["ER Admissions", "Core Lab", "Pathology & Wards"];
+    const CURVES: [&str; 4] = ["Steady", "Morning Rush", "Double Surge", "Wave Burst"];
+
+    let dept = DEPTS[rng.below(DEPTS.len() as u32) as usize];
+    let curve_idx = rng.below(CURVES.len() as u32);
+    let curve = CURVES[curve_idx as usize];
+
+    // Pick 1 unrepairable poison + 2 distinct repairable bug kinds (always solvable with <= 4 slots).
+    let poison = DAILY_POISON[rng.below(DAILY_POISON.len() as u32) as usize];
+    let mut rep = DAILY_REPAIRABLE.to_vec();
+    shuffle(rng, &mut rep);
+    rep.truncate(2);
+    let mut kinds = vec![poison, rep[0], rep[1]];
+    shuffle(rng, &mut kinds);
+
     let weights = vec![1; kinds.len()];
     let layered = kinds.iter().filter(|k| REPAIRABLE_LAYERS.contains(k)).count() >= 2;
-    Plan {
+    let spawn_times = build_spawn_times(20, 0, curve_idx);
+    (
+        Plan {
+            info: ShiftInfo {
+                id: DAILY_ID,
+                name: "Daily Seeded Shift".to_string(),
+                scenario: format!("{dept} · {curve} — Same queue for everyone today."),
+                message_count: 20,
+                spawn_interval_ms: 2_800,
+                sla_ms: 15_000,
+                buffer_cap: 10,
+                harm_limit: 3,
+                bugs: kinds,
+                bug_ratio_pct: 50,
+                unlocked_tools: T5.to_vec(),
+                rule_slots: 4,
+                tech_debt_enabled: true,
+                vendor_gate: false,
+            },
+            weights,
+            layered,
+            fixtures: Vec::new(),
+        },
+        spawn_times,
+    )
+}
+
+fn endless_wave_plan(wave: u32) -> (Plan, u32) {
+    let w = wave.saturating_sub(1);
+    let count = 10 + w.min(5).saturating_mul(2);
+    let spawn_ms = 3_000u32.saturating_sub(w.saturating_mul(320)).max(950);
+    let sla_ms = 16_000u32.saturating_sub(w.saturating_mul(900)).max(8_500);
+    let ratio = 45u32.saturating_add(w.saturating_mul(6)).min(80);
+    let plan = Plan {
         info: ShiftInfo {
-            id: DAILY_ID,
-            name: "Daily Seeded Shift".to_string(),
-            scenario: "Same queue for everyone today. Compare your score.".to_string(),
-            message_count: 20,
-            spawn_interval_ms: 3_000,
-            sla_ms: 15_000,
-            buffer_cap: 10,
+            id: ENDLESS_ID,
+            name: "Endless Escalation".to_string(),
+            scenario: "Survive escalating clinical waves. Pipeline persists across waves.".to_string(),
+            message_count: count,
+            spawn_interval_ms: spawn_ms,
+            sla_ms,
+            buffer_cap: 12,
             harm_limit: 3,
-            bugs: kinds,
-            bug_ratio_pct: 50,
+            bugs: DAILY_BUGS.to_vec(),
+            bug_ratio_pct: ratio,
             unlocked_tools: T5.to_vec(),
-            rule_slots: 4,
+            rule_slots: 5,
             tech_debt_enabled: true,
             vendor_gate: false,
         },
-        weights,
-        layered,
+        weights: vec![1; DAILY_BUGS.len()],
+        layered: wave >= 2,
         fixtures: Vec::new(),
+    };
+    (plan, spawn_ms)
+}
+
+fn endless_modifier_label(wave: u32) -> String {
+    match wave {
+        1 => "Wave 1 · Steady Stream".to_string(),
+        2 => "Wave 2 · Layered Bugs".to_string(),
+        3 => "Wave 3 · Surge Rate".to_string(),
+        4 => "Wave 4 · Tight SLA".to_string(),
+        n => format!("Wave {n} · Full Escalation"),
     }
 }
 
@@ -618,6 +708,7 @@ enum Resolution {
     Accept,
     Reject(Option<String>),
     Quarantine,
+    DeadLetter(Option<String>),
 }
 
 struct Resolved {
@@ -631,6 +722,7 @@ pub struct ShiftEngine {
     info: ShiftInfo,
     date: Option<String>,
     plan: Vec<GeneratedMessage>,
+    spawn_times: Vec<u64>,
     spawned: usize,
     resolved: u32,
     queue: Vec<Live>,
@@ -645,6 +737,10 @@ pub struct ShiftEngine {
     caught: u32,
     bounced: u32,
     false_rejects: u32,
+    dead_lettered: u32,
+    endless_rng: Option<SplitMix64>,
+    endless_wave: u32,
+    wave_modifier: String,
     rules: Vec<PipelineRule>,
     latencies: Vec<u32>,
     trim_unlocked: bool,
@@ -688,7 +784,9 @@ impl ShiftEngine {
             ctrl_prefix: format!("MSG{shift_id}X"),
         };
         let messages = build_messages(&plan, &mut rng, &ctx);
-        Ok(Self::from_parts(plan.info, None, messages))
+        let spawn_ms = u64::from(plan.info.spawn_interval_ms);
+        let spawn_times = (0..messages.len()).map(|i| spawn_ms * i as u64).collect();
+        Ok(Self::from_parts(plan.info, None, messages, spawn_times, None, String::new()))
     }
 
     /// Create the Daily Seeded Shift from a local `YYYY-MM-DD` date.
@@ -696,19 +794,39 @@ impl ShiftEngine {
         let seed = daily_seed(date).ok_or("Invalid date (expected a real YYYY-MM-DD)")?;
         debug_assert!(is_valid_date(date));
         let mut rng = SplitMix64::new(seed);
-        let plan = daily_plan(&mut rng);
+        let (plan, spawn_times) = daily_plan(&mut rng);
         let compact: String = date.chars().filter(char::is_ascii_digit).collect();
         let ctx = GenContext { date: compact, base_secs: 3_600, ctrl_prefix: "DLY".to_string() };
         let messages = build_messages(&plan, &mut rng, &ctx);
-        Ok(Self::from_parts(plan.info, Some(date.to_string()), messages))
+        Ok(Self::from_parts(plan.info, Some(date.to_string()), messages, spawn_times, None, String::new()))
     }
 
-    fn from_parts(info: ShiftInfo, date: Option<String>, plan: Vec<GeneratedMessage>) -> Self {
+    /// Create an Endless Escalation shift seeded by `seed`.
+    pub fn endless(seed: u64) -> Self {
+        let (plan, spawn_ms) = endless_wave_plan(1);
+        let mut rng = SplitMix64::new(seed);
+        let ctx = GenContext { date: "20261212".to_string(), base_secs: 3_600, ctrl_prefix: "W1M".to_string() };
+        let messages = build_messages(&plan, &mut rng, &ctx);
+        let spawn_times = (0..messages.len()).map(|i| u64::from(spawn_ms) * i as u64).collect();
+        let modifier = endless_modifier_label(1);
+        Self::from_parts(plan.info, None, messages, spawn_times, Some(rng), modifier)
+    }
+
+    fn from_parts(
+        info: ShiftInfo,
+        date: Option<String>,
+        plan: Vec<GeneratedMessage>,
+        spawn_times: Vec<u64>,
+        endless_rng: Option<SplitMix64>,
+        wave_modifier: String,
+    ) -> Self {
         let n = plan.len();
+        let is_endless = endless_rng.is_some();
         let mut e = ShiftEngine {
             info,
             date,
             plan,
+            spawn_times,
             spawned: 0,
             resolved: 0,
             queue: Vec::new(),
@@ -723,6 +841,10 @@ impl ShiftEngine {
             caught: 0,
             bounced: 0,
             false_rejects: 0,
+            dead_lettered: 0,
+            endless_rng,
+            endless_wave: if is_endless { 1 } else { 0 },
+            wave_modifier,
             rules: Vec::new(),
             latencies: Vec::new(),
             trim_unlocked: false,
@@ -734,12 +856,14 @@ impl ShiftEngine {
             pending_events: Vec::new(),
             pending_chat: Vec::new(),
         };
-        let best: i32 = e
-            .plan
-            .iter()
-            .map(|g| if g.canonical.is_none() { SCORE_CAUGHT } else { SCORE_DELIVERED })
-            .sum();
-        e.par_score = best * PAR_PCT / 100;
+        if !is_endless {
+            let best: i32 = e
+                .plan
+                .iter()
+                .map(|g| if g.canonical.is_none() { SCORE_CAUGHT } else { SCORE_DELIVERED })
+                .sum();
+            e.par_score = best * PAR_PCT / 100;
+        }
         // Message #1 is on screen from the first frame.
         let mut ev = Vec::new();
         e.spawn_due(&mut ev);
@@ -781,6 +905,7 @@ impl ShiftEngine {
     pub fn summary(&self) -> String {
         let label = match &self.date {
             Some(d) => d.clone(),
+            None if self.endless_rng.is_some() => format!("Endless W{}", self.endless_wave.saturating_sub(1)),
             None => format!("Shift {}", self.info.id),
         };
         format!("Pipe ER {} | {} Harm | {}ms P99 | {} Rules", label, self.harm, self.p99_ms(), self.rules.len())
@@ -844,6 +969,9 @@ impl ShiftEngine {
             caught: self.caught,
             bounced: self.bounced,
             false_rejects: self.false_rejects,
+            dead_lettered: self.dead_lettered,
+            wave: self.endless_wave,
+            wave_modifier: self.wave_modifier.clone(),
             rules: self.rules.clone(),
             trim_unlocked: self.trim_unlocked,
             new_events,
@@ -871,12 +999,12 @@ impl ShiftEngine {
         self.spawn_due(events);
         self.pump_chat();
         self.check_timeouts(events);
-        self.refresh_status();
+        self.refresh_status(events);
     }
 
     fn spawn_due(&mut self, events: &mut Vec<FloorEvent>) {
         while self.spawned < self.plan.len()
-            && u64::from(self.info.spawn_interval_ms) * self.spawned as u64 <= self.clock
+            && self.spawn_times.get(self.spawned).copied().unwrap_or(u64::MAX) <= self.clock
         {
             let slot = self.spawned;
             self.spawned += 1;
@@ -944,7 +1072,37 @@ impl ShiftEngine {
         }
     }
 
-    fn refresh_status(&mut self) {
+    fn escalate_endless(&mut self, events: &mut Vec<FloorEvent>) {
+        let Some(mut rng) = self.endless_rng.take() else { return };
+        let cleared = self.endless_wave;
+        self.endless_wave += 1;
+        let (wave_plan, spawn_ms) = endless_wave_plan(self.endless_wave);
+        let ctx = GenContext {
+            date: "20261212".to_string(),
+            base_secs: (3_600 + (self.endless_wave % 144) * 600) % 86_400,
+            ctrl_prefix: format!("W{}M", self.endless_wave),
+        };
+        let next_msgs = build_messages(&wave_plan, &mut rng, &ctx);
+        let base = self.clock + 1_000;
+        for i in 0..next_msgs.len() {
+            self.spawn_times.push(base + u64::from(spawn_ms) * i as u64);
+        }
+        self.storm_seen.extend(std::iter::repeat_n(false, next_msgs.len()));
+        self.plan.extend(next_msgs);
+        self.info.message_count = u32::try_from(self.plan.len()).unwrap_or(u32::MAX);
+        self.info.spawn_interval_ms = spawn_ms;
+        self.info.sla_ms = wave_plan.info.sla_ms;
+        self.wave_modifier = endless_modifier_label(self.endless_wave);
+        self.endless_rng = Some(rng);
+        self.push_event(
+            events,
+            FloorEventKind::WaveCleared,
+            None,
+            format!("Wave {cleared} cleared! Starting {}", self.wave_modifier),
+        );
+    }
+
+    fn refresh_status(&mut self, events: &mut Vec<FloorEvent>) {
         if self.status.is_over() {
             return;
         }
@@ -953,7 +1111,11 @@ impl ShiftEngine {
         } else if self.queue.len() > self.info.buffer_cap as usize {
             self.status = ShiftStatus::LostBufferOverflow;
         } else if self.spawned >= self.plan.len() && self.queue.is_empty() {
-            self.status = if self.score >= self.par_score { ShiftStatus::Won } else { ShiftStatus::LostBelowPar };
+            if self.endless_rng.is_some() {
+                self.escalate_endless(events);
+            } else {
+                self.status = if self.score >= self.par_score { ShiftStatus::Won } else { ShiftStatus::LostBelowPar };
+            }
         }
     }
 
@@ -1004,6 +1166,7 @@ impl ShiftEngine {
                 RouteAction::Accept => Resolution::Accept,
                 RouteAction::Reject => Resolution::Reject(None),
                 RouteAction::Quarantine => Resolution::Quarantine,
+                RouteAction::DeadLetter => Resolution::DeadLetter(None),
             };
             self.resolve(pos, res, true, events);
         }
@@ -1072,6 +1235,19 @@ impl ShiftEngine {
             Resolution::Quarantine => {
                 let ack = build_ack(parsed, AckCode::AE, Some("QUARANTINED"));
                 let (o, d) = Self::reject_outcome(perfect, poison);
+                (o, ack, d)
+            }
+            Resolution::DeadLetter(reason) => {
+                let text = match reason.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+                    Some(c) => c.to_string(),
+                    None => default_reject_text(parsed).to_string(),
+                };
+                let ack = build_ack(parsed, AckCode::AR, Some(&text));
+                let (o, mut d) = Self::reject_outcome(perfect, poison);
+                if o == Outcome::Caught && item.retries > 0 {
+                    d += SCORE_STORM_BONUS;
+                }
+                self.dead_lettered += 1;
                 (o, ack, d)
             }
         };
@@ -1151,25 +1327,31 @@ impl ShiftEngine {
         if self.status.is_over() {
             return self.deny("The shift is over");
         }
-        if self.status == ShiftStatus::Paused && !matches!(action, ShiftAction::SetPipelineRules { .. }) {
+        if self.status == ShiftStatus::Paused
+            && !matches!(action, ShiftAction::SetPipelineRules { .. } | ShiftAction::RefactorDebt)
+        {
             return self.deny("Resume the shift first: only the pipeline can be edited while paused");
         }
-        let result = match action {
+        let mut result = match action {
             ShiftAction::AcceptAA { msg_id } => self.act_resolve(msg_id, Tool::Accept, Resolution::Accept),
             ShiftAction::RejectAE { msg_id, error_code } => {
                 self.act_resolve(msg_id, Tool::Reject, Resolution::Reject(Some(error_code)))
             }
             ShiftAction::Quarantine { msg_id } => self.act_resolve(msg_id, Tool::Quarantine, Resolution::Quarantine),
+            ShiftAction::RejectAR { msg_id, reason } => {
+                self.act_resolve(msg_id, Tool::Quarantine, Resolution::DeadLetter(Some(reason)))
+            }
             ShiftAction::SanitizeSpan { msg_id, byte_start, byte_end } => {
                 self.act_sanitize(msg_id, byte_start, byte_end)
             }
             ShiftAction::ApplyPatch { msg_id, rule } => self.act_patch(msg_id, &rule),
             ShiftAction::SetPipelineRules { rules } => self.act_set_rules(rules),
+            ShiftAction::RefactorDebt => self.act_refactor(),
             ShiftAction::SendVendorReceipt { msg_id, byte_start, byte_end } => {
                 self.act_receipt(msg_id, byte_start, byte_end)
             }
         };
-        self.refresh_status();
+        self.refresh_status(&mut result.events);
         result
     }
 
@@ -1249,6 +1431,24 @@ impl ShiftEngine {
         }
         let mut r = self.deny("Patched");
         r.ok = true;
+        r
+    }
+
+    fn act_refactor(&mut self) -> ActionResult {
+        if !self.has_tool(Tool::Pipeline) || !self.info.tech_debt_enabled {
+            return self.deny("Tech debt refactoring is not enabled on this shift");
+        }
+        if self.status != ShiftStatus::Paused && self.clock > 0 {
+            return self.deny("Pause the shift first to refactor the pipeline");
+        }
+        if self.tech_debt == 0 {
+            return self.deny("No tech debt to refactor");
+        }
+        self.tech_debt = self.tech_debt.saturating_sub(REFACTOR_DEBT_REDUCTION);
+        self.score += REFACTOR_SCORE_COST;
+        let mut r = self.deny("Refactored pipeline (-30 debt, -10 score)");
+        r.ok = true;
+        r.score_delta = REFACTOR_SCORE_COST;
         r
     }
 
@@ -1397,5 +1597,107 @@ mod tests {
         assert_eq!(p99(&[5]), 5);
         let v: Vec<u32> = (1..=100).collect();
         assert_eq!(p99(&v), 99);
+    }
+
+    #[test]
+    fn reject_ar_emits_ar_ack_and_storm_bonus() {
+        let mut e = ShiftEngine::new(1, 1).expect("shift 1");
+        e.tick(6_000); // MSG1002 arrives (poison pill)
+        // Age MSG1002 past SLA (20_000 ms) so it triggers a retry storm.
+        e.tick(21_000);
+        let id = e
+            .snapshot()
+            .queue
+            .iter()
+            .find(|q| q.control_id == "MSG1002" && q.retries > 0)
+            .map(|q| q.id)
+            .expect("retrying MSG1002");
+        let r = e.dispatch(ShiftAction::RejectAR { msg_id: id, reason: String::new() });
+        assert!(r.ok);
+        assert!(r.ack.contains("MSA|AR|MSG1002|"), "{:?}", r.ack);
+        assert_eq!(r.outcome, Some(Outcome::Caught));
+        assert_eq!(r.score_delta, SCORE_CAUGHT + SCORE_STORM_BONUS);
+        assert_eq!(e.snapshot().dead_lettered, 1);
+        assert!(e.snapshot().queue.iter().all(|q| q.control_id != "MSG1002"));
+    }
+
+    #[test]
+    fn refactor_debt_reduces_debt_while_paused_only() {
+        let mut e = ShiftEngine::new(4, 1).expect("shift 4");
+        let id = e.snapshot().queue[0].id;
+        assert!(e.dispatch(ShiftAction::ApplyPatch { msg_id: id, rule: PipelineRule::TranscodeWin1252ToAscii }).ok);
+        e.tick(200);
+        // Denied while running
+        assert!(!e.dispatch(ShiftAction::RefactorDebt).ok);
+        e.pause();
+        let before_score = e.snapshot().score;
+        let r = e.dispatch(ShiftAction::RefactorDebt);
+        assert!(r.ok, "{}", r.message);
+        assert_eq!(e.snapshot().tech_debt, 0);
+        assert_eq!(e.snapshot().score, before_score + REFACTOR_SCORE_COST);
+        // Denied when already at 0 debt
+        assert!(!e.dispatch(ShiftAction::RefactorDebt).ok);
+    }
+
+    #[test]
+    fn endless_mode_escalates_waves_deterministically() {
+        let mut a = ShiftEngine::endless(77);
+        let mut b = ShiftEngine::endless(77);
+        a.pause();
+        b.pause();
+        let rules = vec![
+            PipelineRule::NormalizeMshDelimiters,
+            PipelineRule::EscapeFreeTextField { segment: "OBX".into(), field: 5 },
+            PipelineRule::TranscodeWin1252ToAscii,
+            PipelineRule::TrimExtraSeparator { segment: "PV1".into(), after_field: 2 },
+        ];
+        assert!(a.dispatch(ShiftAction::SetPipelineRules { rules: rules.clone() }).ok);
+        assert!(b.dispatch(ShiftAction::SetPipelineRules { rules }).ok);
+        a.resume();
+        b.resume();
+        assert_eq!(a.snapshot().wave, 1);
+
+        let mut cleared_event = false;
+        for _ in 0..500 {
+            let s = a.tick(100);
+            if s.new_events.iter().any(|ev| ev.kind == FloorEventKind::WaveCleared) {
+                cleared_event = true;
+            }
+            for item in &s.queue {
+                let p = a.message(item.id).unwrap();
+                let r = if p.is_clean() {
+                    a.dispatch(ShiftAction::AcceptAA { msg_id: item.id })
+                } else {
+                    a.dispatch(ShiftAction::RejectAR { msg_id: item.id, reason: String::new() })
+                };
+                if r.events.iter().any(|ev| ev.kind == FloorEventKind::WaveCleared) {
+                    cleared_event = true;
+                }
+            }
+            if a.snapshot().wave >= 2 {
+                break;
+            }
+        }
+        assert!(cleared_event, "expected WaveCleared event");
+        let snap_a = a.snapshot();
+        assert_eq!(snap_a.wave, 2);
+        assert!(snap_a.wave_modifier.contains("Wave 2"));
+
+        // Re-running with same seed produces identical wave-2 snapshot.
+        for _ in 0..500 {
+            let s = b.tick(100);
+            for item in &s.queue {
+                let p = b.message(item.id).unwrap();
+                if p.is_clean() {
+                    b.dispatch(ShiftAction::AcceptAA { msg_id: item.id });
+                } else {
+                    b.dispatch(ShiftAction::RejectAR { msg_id: item.id, reason: String::new() });
+                }
+            }
+            if b.snapshot().wave >= 2 {
+                break;
+            }
+        }
+        assert_eq!(a.summary(), b.summary());
     }
 }

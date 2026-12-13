@@ -379,3 +379,37 @@ fn records_match_resolved_counter() {
     let r = run(ShiftEngine::new(1, 9).expect("shift 1"), oracle);
     assert_eq!(r.engine.records().len() as u32, r.last.resolved);
 }
+
+#[test]
+fn daily_365_days_are_solvable() {
+    const DAYS: [u32; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let mut total = 0;
+    for (idx, &max_day) in DAYS.iter().enumerate() {
+        let month = idx + 1;
+        for day in 1..=max_day {
+            let date = format!("2026-{month:02}-{day:02}");
+            let r = run(ShiftEngine::daily(&date).expect("daily"), oracle);
+            assert_won(&r, &date);
+            total += 1;
+        }
+    }
+    assert_eq!(total, 365);
+}
+
+#[test]
+fn endless_oracle_clears_multiple_waves() {
+    let mut e = ShiftEngine::endless(42);
+    let mut last = e.snapshot();
+    for tick in 0..MAX_TICKS {
+        if tick % ACTION_EVERY_TICKS == 0 {
+            oracle(&mut e, &last, tick);
+        }
+        last = e.tick(TICK_MS);
+        assert!(!last.status.is_over(), "endless oracle failed unexpectedly: {:?}", last.status);
+        if last.wave >= 4 {
+            break;
+        }
+    }
+    assert!(last.wave >= 4, "expected at least wave 4, got {}", last.wave);
+    assert_eq!(last.harm, 0);
+}
