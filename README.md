@@ -4,11 +4,11 @@
 A static browser puzzle game about hospital interoperability: you are the overnight integration engineer, messages race
 down MLLP port `2575`, and every bad byte you let through shows up on the hospital floor.
 
-**Play it:** <https://chayuto.github.io/pipe-er/> (desktop browser, keyboard recommended).
+**Play it:** <https://chayuto.github.io/pipe-er/> (desktop browser, keyboard recommended; includes an expandable 10s tap demo on narrow screens).
 
-> **X-Ray Sandbox included:** Click **Sandbox** in the top bar to paste any HL7 v2 message for instant byte-level
-> X-Ray inspection, delimiter checks, and hex dump — **100% client-side Rust/WASM**, zero data leaves your browser.
-> *(v1.0 release candidate — remaining work is manual cross-browser QA in [`docs/QA.md`](docs/QA.md) and launch.)*
+> **Offline X-Ray Sandbox & `#puzzle=` Composer:** Click **Sandbox** in the top bar to paste any HL7 v2 message for
+> instant byte-level X-Ray inspection, 1-click local PHI pseudonymization (`PID` & `MRG`), live pipeline diffs, and
+> `#puzzle=v1.` custom challenge links — **100% client-side Rust/WASM**, zero data leaves your browser.
 
 ![Pipe ER gameplay — inspecting an HL7 v2 message, sanitizing an unescaped pipe, and stamping AA](docs/media/hero.gif)
 
@@ -17,7 +17,7 @@ down MLLP port `2575`, and every bad byte you let through shows up on the hospit
 ## Visual Showcase
 
 ### 1. Byte-Level X-Ray & Sanitizer Brush (Shift 2 — Pipe Surgery)
-Hover any byte to see its HL7 field/component meaning (`MSH`, `PID`, `OBX`) in TypeScript at frame rate. Unescaped
+Hover any byte to see its HL7 field/component meaning (`MSH`, `PID`, `MRG`, `ERR`, `AL1`, `OBX`) in TypeScript at frame rate. Unescaped
 pipes inside free text shift downstream fields; toggle the **Sanitizer (`S`)** to turn stray pipes into `\F\` escapes
 before stamping `AA`.
 
@@ -30,10 +30,9 @@ separators (`#`), and lets you normalize the header without corrupting literal v
 ![Pipe ER Dynamic Delimiter Inspector](docs/media/delimiter-ambush.png)
 
 ### 3. Visual Pipeline Builder & Tech Debt (Shift 4 — Traffic Surge)
-Pause (`Space`) to wire up a 4-slot auto-pipeline (`Normalize`, `Escape OBX-5`, `Win-1252 → ASCII`, `Route`). Quick
-live patches work under pressure, but accumulate **tech debt** — hitting `60+` triggers parser stutter.
+Pause (`Space`) to wire up a multi-slot auto-pipeline (`Normalize`, `Escape OBX-5`, `Win-1252 → ASCII`, `Trim`, `Route`), or pay down accumulated **tech debt** via **Refactor** (`-30` debt / `-10` score). Live quick patches add debt — hitting `60+` triggers parser stutter.
 
-![Pipe ER 4-Slot Pipeline Builder and Win-1252 Byte Detection](docs/media/pipeline-builder.png)
+![Pipe ER Pipeline Builder and Win-1252 Byte Detection](docs/media/pipeline-builder.png)
 
 ### 4. Vendor Pager Boss & Schema Drift (Shift 5 — Friday 4:58 PM)
 An unannounced EHR hotfix inserts an extra pipe into `PV1`, freezing ICU beds while the vendor denies any change.
@@ -42,9 +41,8 @@ unlock `TrimExtraSeparator`.
 
 ![Pipe ER Shift 5 Vendor Pager and Schema Drift](docs/media/vendor-pager.png)
 
-### 5. Client-Side X-Ray Sandbox
-Test real-world HL7 edge cases — custom delimiters, MLLP `<0x0B>`/`<0x1C><0x0D>` framing, Windows-1252 bytes, or
-multi-megabyte pastes — locally in WebAssembly with zero backend.
+### 5. Client-Side X-Ray Sandbox, PHI Scrubber & Pipeline Diff
+Test real-world HL7 edge cases locally in WebAssembly: 1-click `Scrub PHI` deterministically pseudonymizes `PID` & `MRG` identifiers, **Test Pipeline & Diff** previews rule outputs line-by-line, and **Craft Puzzle** exports scrubbed `#puzzle=v1.` links via native `CompressionStream('deflate-raw')`.
 
 ![Pipe ER Client-Side HL7 X-Ray Sandbox](docs/media/sandbox.png)
 
@@ -54,62 +52,60 @@ multi-megabyte pastes — locally in WebAssembly with zero backend.
 
 | Mode | Mechanic & Focus |
 |---|---|
-| **Shift 1 · Night Watch** | Manual triage (`AA` accept, `AE` reject, `Q` quarantine), missing `PID-3`, truncated MLLP frames |
+| **Shift 1 · Night Watch** | Manual triage (`AA` accept, `AE` reject, `Q` quarantine, `D` `AR` dead-letter), missing `PID-3`, truncated MLLP frames, live onboarding checklist |
 | **Shift 2 · Pipe Surgery** | **Sanitizer Brush (`S`)** — locate and escape unescaped field separators in `OBX-5` free text |
 | **Shift 3 · Delimiter Ambush** | **Dynamic Delimiter View** — inspect non-standard `MSH-1`/`MSH-2` encodings and normalize safely |
-| **Shift 4 · Traffic Surge** | **4-Slot Pipeline Builder (`R`)** + **Tech Debt** — layered Windows-1252 `0x92` bytes & high volume |
+| **Shift 4 · Traffic Surge** | **4-Slot Pipeline Builder (`R`)**, **Tech Debt**, & paused **Refactor** — layered Windows-1252 `0x92` bytes & high volume |
 | **Shift 5 · Friday 4:58 PM** | **Vendor Pager (`V`)** + `Z`-segments — prove `PV1` schema drift with a byte-range receipt |
-| **Daily Seeded Shift** | Deterministic local-date (`YYYY-MM-DD`) queue shared across players with a copyable result summary |
-| **X-Ray Sandbox** | Paste arbitrary HL7 v2 payloads with MLLP wrapping toggle and raw/hex (`X`) inspection |
+| **Endless Escalation** | 5-slot pipeline, escalating wave modifiers & SLAs, `WaveCleared` floor events, Pareto summary & `localStorage` best wave |
+| **Daily Seeded Shift** | Procedural 3-dept × 4-curve grammar on local `YYYY-MM-DD`, `#daily=YYYY-MM-DD` links, active streaks, emoji + plain grid share cards |
+| **X-Ray Sandbox & `#puzzle=`** | Raw/hex (`X`) inspection, `MRG`/`ERR`/`AL1` schema labels, 1-click local PHI scrubber, pipeline diff & playable `#puzzle=v1.` custom shifts |
+
+*(Need a refresher mid-shift? Press `?` for the Quick Reference modal — pauses the clock automatically and blocks hotkeys while open.)*
 
 ---
 
 ## Why It Is Interesting
 
-- **Real HL7 v2 scanner, written from scratch in Rust.** Byte-level, error-recovering and panic-free: MLLP framing
-  (`0x0B … 0x1C 0x0D`), dynamic `MSH-1`/`MSH-2` delimiters (including the classic `MSH` off-by-one rule), unescaped
-  free-text pipes, Windows-1252 bytes in "ASCII" messages, and vendor schema drift. Zero `regex`, zero parser crates.
-- **Deterministic simulation.** The message generator, retry storms, scoring, and Daily seed run purely in `hl7-core`
-  on a SplitMix64 PRNG with no system clock entropy. Headless bots play every shift in `cargo test`: an oracle bot wins
-  every shift and 25 daily seeds; rubber-stamping and bouncing everything lose.
-- **Coarse-grained WASM boundary.** Rust parses a message once and returns spans; hovering runs in TypeScript at frame
-  rate and never calls into WASM.
-- **Zero backend, zero telemetry, zero external assets.** Static files only. Audio is synthesized via the Web Audio API
-  and the hospital floor monitor is a `160×104` Canvas 2D pixel view with palette-string sprites.
+- **Real HL7 v2 scanner & PHI scrubber, written from scratch in Rust.** Byte-level, error-recovering and panic-free (`#![forbid(unsafe_code)]`): MLLP framing (`0x0B … 0x1C 0x0D`), dynamic `MSH-1`/`MSH-2` delimiters (including the classic `MSH` off-by-one rule), unescaped free-text pipes, Windows-1252 bytes in "ASCII" messages, vendor schema drift, and deterministic `PID`/`MRG` PHI pseudonymization. Zero `regex`, zero parser crates.
+- **Deterministic simulation.** Message generation, retry storms, scoring, Endless waves, and Daily seeds run purely in `hl7-core` on a `SplitMix64` PRNG with no system clock entropy. Headless bots in `cargo test` win every campaign shift, clear multi-wave Endless, and prove all **365 daily seeds of 2026** solvable cleanly.
+- **Coarse-grained WASM boundary.** Rust parses a message once and returns spans; hovering runs in TypeScript at frame rate and never calls into WASM. Hand-decoded incoming JS objects avoid `serde::Deserialize` code bloat (~37 KB gz saved).
+- **Zero backend, zero telemetry, zero external assets.** Static files only. Audio is synthesized via the Web Audio API and the hospital floor monitor is a `160×104` Canvas 2D pixel view with palette-string sprites and `prefers-reduced-motion` support.
 
 ## Architecture
 
 ```mermaid
 %%{init: {'theme': 'neutral'}}%%
 flowchart LR
-  UI["React + TypeScript UI<br/>(web/)"] -- "tick / dispatch / inspect (coarse calls)" --> WASM["hl7-wasm<br/>wasm-bindgen facade"]
-  WASM --> CORE["hl7-core (pure Rust)<br/>scanner · rules · ACKs · shift engine"]
+  UI["React + TypeScript UI<br/>(web/)"] -- "tick / dispatch / inspect / scrub (coarse calls)" --> WASM["hl7-wasm<br/>wasm-bindgen facade"]
+  WASM --> CORE["hl7-core (pure Rust)<br/>scanner · rules · scrubber · ACKs · shift engine"]
   UI --> CANVAS["Canvas 2D floor + Web Audio"]
 ```
 
 | Path | What it is |
 |---|---|
-| `crates/hl7-core` | Pure Rust: scanner, X-Ray dictionary, 5 pipeline rules, ACK builder, generator, shift engine. No wasm/DOM deps. |
+| `crates/hl7-core` | Pure Rust: scanner, X-Ray dictionary, 5 pipeline rules, `scrub_phi`, ACK builder (`AA`/`AE`/`AR`), generator, shift engine. No wasm/DOM deps. |
 | `crates/hl7-wasm` | Thin `wasm-bindgen` facade. Actions are decoded by hand to stay under the 80 KB gzip budget. |
-| `web/` | React + TypeScript + Vite (`pnpm`), plus headless Playwright E2E suite (`web/e2e/qa.spec.ts`). |
+| `web/` | React + TypeScript + Vite (`pnpm`), Vitest TS unit suite, and headless Playwright E2E suite (`web/e2e/qa.spec.ts`). |
 | `docs/adr/` | Short Architecture Decision Records (`0001`–`0005`). |
-| `docs/` | [`FIXTURES.md`](docs/FIXTURES.md) golden messages, [`QA.md`](docs/QA.md), [`ROADMAP.md`](docs/ROADMAP.md), [`BUILD_CYCLE.md`](docs/BUILD_CYCLE.md). |
+| `docs/` | [`FIXTURES.md`](docs/FIXTURES.md) golden messages, [`QA.md`](docs/QA.md), [`LAUNCH.md`](docs/LAUNCH.md), [`ROADMAP.md`](docs/ROADMAP.md), [`BUILD_CYCLE.md`](docs/BUILD_CYCLE.md). |
 | [`SPEC.md`](SPEC.md) · [`AGENTS.md`](AGENTS.md) | Game/API specification and engineering contract. |
 
 ---
 
 ## Measured Metrics
 
-Measured on the current release candidate build (`2026-12-13`):
+Measured on `main` (`2026-12-13`):
 
 | Metric | Value |
 |---|---|
-| `.wasm` gzipped (`gzip -9`) | **60,115 B** (budget 81,920 B) |
-| `.wasm` raw | 131,634 B |
-| JS bundle gzipped (React + game UI) | 87.32 KB (276.63 KB raw) |
-| CSS gzipped | 2.83 KB (10.19 KB raw) |
-| Rust workspace tests (`cargo test`) | **56** (25 unit · 9 golden fixtures · 18 headless shift bots · 4 seeded robustness) |
-| Playwright E2E specs (`pnpm --dir web test:e2e`) | **10** headless Chromium QA specs (viewports, keyboard, audio, Shifts 1–5, Daily, Sandbox, reduced motion) |
+| `.wasm` gzipped (`gzip -9`, `scripts/build-wasm.sh`) | **66,817 B** (budget 81,920 B) |
+| `.wasm` raw | 146,330 B |
+| JS bundle gzipped (React + game UI) | 99.49 KB (319.73 KB raw) |
+| CSS gzipped | 3.74 KB (15.14 KB raw) |
+| Rust workspace tests (`cargo test`) | **64** (31 unit · 9 golden fixtures · 20 headless bots incl. 365 daily seeds · 4 seeded robustness) |
+| TypeScript unit tests (`pnpm --dir web test:unit`) | **13** (5 Vitest suites: `progress`, `shareCard`, `sandboxText`, `puzzleCodec`, `tokenIndex`) |
+| Playwright E2E specs (`pnpm --dir web test:e2e`) | **18** headless Chromium specs (campaign, Endless, Daily, Sandbox PHI scrubber/diff, `#puzzle=v1.`, reduced motion) |
 | Hero gameplay GIF (`docs/media/hero.gif`) | **347 KB** (`355,766 B`, budget < 3 MB) |
 
 ---
@@ -133,7 +129,8 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 scripts/build-wasm.sh
 pnpm --dir web typecheck && pnpm --dir web build
-pnpm --dir web test:e2e               # runs Playwright headless Chromium QA matrix
+pnpm --dir web test:unit              # Vitest pure-TS unit tests
+pnpm --dir web test:e2e               # Playwright headless Chromium QA suite (runs in CI too)
 ```
 
 ---
