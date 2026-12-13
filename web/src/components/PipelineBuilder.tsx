@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PipelineRule } from '../engine/types'
 
 interface Props {
@@ -10,6 +10,8 @@ interface Props {
   trimLocked: boolean
   techDebt: number
   techDebtEnabled: boolean
+  autoHandled?: { pulse: number; count: number }
+  deployError?: string | null
   /** Returns an error message, or null on success. */
   onDeploy: (rules: PipelineRule[]) => string | null
   /** Reports the undeployed draft (or null when nothing is pending) so resuming can deploy it. */
@@ -90,20 +92,46 @@ function NumInput({
   )
 }
 
-export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDebt, techDebtEnabled, onDeploy, onDraft }: Props) {
+export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDebt, techDebtEnabled, autoHandled, deployError, onDeploy, onDraft }: Props) {
   const [draft, setDraft] = useState<PipelineRule[]>(deployed)
-  const [error, setError] = useState<string | null>(null)
+  const draftRef = useRef<PipelineRule[]>(deployed)
+  const deployedRef = useRef<PipelineRule[]>(deployed)
+  deployedRef.current = deployed
+  const onDraftRef = useRef(onDraft)
+  onDraftRef.current = onDraft
+  const [localError, setLocalError] = useState<string | null>(null)
+  const [firing, setFiring] = useState(false)
 
-  // Re-sync when the engine's pipeline changes underneath us (e.g. shift restart).
+  // Re-sync only when the engine's pipeline contents actually change (e.g. deploy or shift restart).
   const deployedKey = JSON.stringify(deployed)
-  useEffect(() => setDraft(deployed), [deployedKey])
+  useEffect(() => {
+    draftRef.current = deployedRef.current
+    setDraft(deployedRef.current)
+    setLocalError(null)
+    onDraftRef.current(null)
+  }, [deployedKey])
+
+  const updateDraft = (updater: (rs: PipelineRule[]) => PipelineRule[]) => {
+    const next = updater(draftRef.current)
+    draftRef.current = next
+    setDraft(next)
+    setLocalError(null)
+    onDraftRef.current(sameRules(next, deployed) ? null : next)
+  }
+
+  const pulse = autoHandled?.pulse ?? 0
+  useEffect(() => {
+    if (pulse <= 0 || deployed.length === 0) return
+    setFiring(true)
+    const id = window.setTimeout(() => setFiring(false), 420)
+    return () => window.clearTimeout(id)
+  }, [pulse, deployed.length])
 
   const dirty = !sameRules(draft, deployed)
-  const draftKey = JSON.stringify(draft)
-  useEffect(() => onDraft(dirty ? draft : null), [draftKey, dirty])
   const shown = editable ? draft : deployed
+  const error = deployError ?? localError
   const move = (i: number, d: number) =>
-    setDraft((rs) => {
+    updateDraft((rs) => {
       const j = i + d
       if (j < 0 || j >= rs.length) return rs
       const next = [...rs]
@@ -114,17 +142,27 @@ export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDeb
       next[j] = a
       return next
     })
-  const patch = (i: number, rule: PipelineRule) => setDraft((rs) => rs.map((r, k) => (k === i ? rule : r)))
+  const patch = (i: number, rule: PipelineRule) => updateDraft((rs) => rs.map((r, k) => (k === i ? rule : r)))
 
   return (
     <section className="panel" aria-label="Pipeline builder" data-testid="pipeline-builder">
-      <h2>Pipeline · {shown.length}/{slots} slots {techDebtEnabled && `· tech debt ${techDebt}`}</h2>
+      <h2>
+        Pipeline · {shown.length}/{slots} slots {techDebtEnabled && `· tech debt ${techDebt}`}
+        {(autoHandled?.count ?? 0) > 0 && (
+          <span className="auto-count" data-testid="pipeline-auto-count"> · ⚡ {autoHandled?.count} auto</span>
+        )}
+      </h2>
       {!editable && <div className="empty" data-testid="pipeline-readonly-note" style={{ padding: '0 0 6px' }}>Pause (<kbd>Space</kbd>) to edit the pipeline. Patching live messages adds tech debt.</div>}
       {editable && dirty && <div className="toast bad" data-testid="pipeline-dirty-toast" role="status">▲ Undeployed changes: press Deploy (resuming will deploy them for you).</div>}
       <ol className="rail">
         {shown.length === 0 && <li className="empty" data-testid="pipeline-empty">Empty. Add blocks below: repairs first, then a route.</li>}
         {shown.map((r, i) => (
-          <li key={i} className="block" data-testid={`pipeline-slot-${i}`}>
+          <li
+            key={i}
+            className={`block${firing && !editable ? ' firing' : ''}`}
+            data-testid={`pipeline-slot-${i}`}
+            style={{ '--slot-i': i } as React.CSSProperties}
+          >
             <span className="n">{i + 1}</span>
             <span className="d">{describe(r)}</span>
             {editable && r.type === 'EscapeFreeTextField' && (
@@ -145,7 +183,7 @@ export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDeb
               <span className="ctl">
                 <button className="btn" data-testid={`pipeline-up-${i}`} aria-label="move up" onClick={() => move(i, -1)} disabled={i === 0}>↑</button>
                 <button className="btn" data-testid={`pipeline-down-${i}`} aria-label="move down" onClick={() => move(i, 1)} disabled={i === draft.length - 1}>↓</button>
-                <button className="btn" data-testid={`pipeline-rm-${i}`} aria-label="remove" onClick={() => setDraft((rs) => rs.filter((_, k) => k !== i))}>✕</button>
+                <button className="btn" data-testid={`pipeline-rm-${i}`} aria-label="remove" onClick={() => updateDraft((rs) => rs.filter((_, k) => k !== i))}>✕</button>
               </span>
             )}
           </li>
@@ -163,7 +201,7 @@ export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDeb
                   className="btn"
                   disabled={draft.length >= slots || locked}
                   title={locked ? 'Locked: the vendor has not conceded yet' : p.label}
-                  onClick={() => setDraft((rs) => [...rs, p.make()])}
+                  onClick={() => updateDraft((rs) => [...rs, p.make()])}
                 >
                   {locked ? '🔒 ' : '+ '}
                   {p.label}
@@ -178,7 +216,7 @@ export function PipelineBuilder({ deployed, slots, editable, trimLocked, techDeb
               disabled={!dirty}
               onClick={() => {
                 const err = onDeploy(draft)
-                setError(err)
+                setLocalError(err)
               }}
             >
               Deploy pipeline

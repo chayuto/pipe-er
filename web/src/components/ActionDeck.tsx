@@ -13,6 +13,7 @@ interface Props {
   brush: boolean
   firstAction: boolean
   lastAction: ActionResult | null
+  actionSeq: number
   onAccept: () => void
   onReject: () => void
   onQuarantine: () => void
@@ -27,6 +28,7 @@ export function ActionDeck(p: Props) {
   const can = (t: Tool) => p.tools.includes(t)
   const off = p.disabled || !p.hasSelection
   const r = p.lastAction
+  const isBad = r ? !r.ok || r.outcome === 'Harm' : false
   return (
     <section className="panel" aria-label="Actions" data-testid="action-deck">
       {p.firstAction && <div className="clockin" data-testid="clockin-banner">STAMP [A] TO CLOCK IN</div>}
@@ -72,7 +74,11 @@ export function ActionDeck(p: Props) {
       )}
       {r && (
         <div className="ack" data-testid="last-action">
-          <div data-testid="last-action-toast" className={`toast ${r.ok ? (r.outcome === 'Harm' ? 'bad' : 'good') : 'bad'}`}>
+          <div
+            key={p.actionSeq}
+            data-testid="last-action-toast"
+            className={`toast ${isBad ? 'bad shake' : 'good pop'}`}
+          >
             {r.ok ? '' : '✖ '}
             {r.outcome ? outcomeText(r.outcome) : r.message}
             {r.score_delta !== 0 && ` (${r.score_delta > 0 ? '+' : ''}${r.score_delta})`}

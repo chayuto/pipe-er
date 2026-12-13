@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { copyText } from '../engine/clipboard'
+import type { PersonalBestInfo } from '../engine/progress'
 import type { ResolvedRecord, ShiftInfo, TickSnapshot } from '../engine/types'
 
 interface Props {
@@ -7,12 +8,13 @@ interface Props {
   snap: TickSnapshot
   records: ResolvedRecord[]
   summary: string
+  personalBest?: PersonalBestInfo | null
   nextShiftAvailable: boolean
   onRetry: () => void
   onNext: () => void
 }
 
-export function EndCard({ info, snap, records, summary, nextShiftAvailable, onRetry, onNext }: Props) {
+export function EndCard({ info, snap, records, summary, personalBest, nextShiftAvailable, onRetry, onNext }: Props) {
   const [copied, setCopied] = useState<boolean | null>(null)
   const retryRef = useRef<HTMLButtonElement>(null)
   useEffect(() => retryRef.current?.focus(), [])
@@ -31,6 +33,15 @@ export function EndCard({ info, snap, records, summary, nextShiftAvailable, onRe
       <div>
         {info.name} · {why}
       </div>
+      {won && personalBest && (personalBest.zeroHarm || personalBest.isNewBestScore || (personalBest.dailyStreak ?? 0) > 0) && (
+        <div className="end-mastery" data-testid="end-mastery">
+          {snap.harm === 0 && <span className="pill star">★ Zero-harm mastery</span>}
+          {personalBest.isNewBestScore && <span className="pill best">▲ New personal best!</span>}
+          {(personalBest.dailyStreak ?? 0) > 0 && (
+            <span className="pill streak">Daily streak: {personalBest.dailyStreak} {personalBest.dailyStreak === 1 ? 'day' : 'days'}</span>
+          )}
+        </div>
+      )}
       <div className="stats" data-testid="end-stats" style={{ marginTop: 10, maxWidth: 360 }}>
         <span>Score / par</span><span data-testid="end-score">{snap.score} / {snap.par_score}</span>
         <span>Harm</span><span>{snap.harm}/{snap.harm_limit}</span>

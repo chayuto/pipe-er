@@ -41,6 +41,24 @@ interface Actor {
   bob?: boolean
 }
 
+interface Particle {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  color: string
+  t0: number
+  life: number
+}
+
+const MAX_PARTICLES = 32
+const ROOM_RECT: Record<keyof typeof ROOM, [number, number, number, number]> = {
+  ER: [5, 5, 70, 42],
+  LAB: [85, 5, 70, 42],
+  WARD: [5, 57, 70, 42],
+  CMO: [85, 57, 70, 42],
+}
+
 const ENTRANCE: Pt = { x: 2, y: 52 }
 const ROOM: Record<'ER' | 'LAB' | 'WARD' | 'CMO', Pt> = {
   ER: { x: 38, y: 30 },
@@ -122,18 +140,46 @@ export function HospitalFloor({ events, load }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const actors = useRef<Actor[]>([])
+  const particles = useRef<Particle[]>([])
+  const roomFlash = useRef<Partial<Record<keyof typeof ROOM, { color: string; until: number }>>>({})
   const seen = useRef(new WeakSet<FloorEventView>())
   const lockedUntil = useRef(0)
   const stressUntil = useRef(0)
   const shakeUntil = useRef(0)
   const loadRef = useRef(load)
-  const reduced = useRef(false)
+  const reduced = useRef(
+    typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  )
+  const wakeRef = useRef<() => void>(() => {})
 
   loadRef.current = load
 
   // Turn new events into actors (cheap, runs when the list changes).
   useEffect(() => {
     const now = performance.now() / 1000
+    const spawnBurst = (pt: Pt, color: string, count: number) => {
+      if (reduced.current) return
+      for (let i = 0; i < count; i++) {
+        const ang = (Math.PI * 2 * i) / count + (i % 2) * 0.3
+        const spd = 8 + (i % 3) * 5
+        particles.current.push({
+          x: pt.x,
+          y: pt.y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          color,
+          t0: now,
+          life: 0.65,
+        })
+      }
+      if (particles.current.length > MAX_PARTICLES) {
+        particles.current = particles.current.slice(-MAX_PARTICLES)
+      }
+    }
+    const flash = (r: keyof typeof ROOM, color: string) => {
+      roomFlash.current[r] = { color, until: now + 1.0 }
+    }
+
     for (const e of [...events].reverse()) {
       if (seen.current.has(e)) continue
       seen.current.add(e)
@@ -141,34 +187,49 @@ export function HospitalFloor({ events, load }: Props) {
       switch (e.kind) {
         case 'PatientAdmitted':
           actors.current.push({ sprite: PATIENT, path: walk('ER'), t0: now, speed: 40, life: 2.5 })
+          flash('ER', PAL['g']!)
+          spawnBurst(ROOM.ER, PAL['g']!, 5)
           break
         case 'ResultFiled':
           actors.current.push({ sprite: FLASK, path: [ROOM.LAB, { x: ROOM.LAB.x, y: ROOM.LAB.y - 6 }], t0: now, speed: 8, life: 1.2 })
+          flash('LAB', PAL['c']!)
+          spawnBurst(ROOM.LAB, PAL['c']!, 5)
           break
         case 'PhantomPatient':
           actors.current.push({ sprite: GHOST, path: walk('ER'), t0: now, speed: 30, life: 5, bob: true })
+          flash('ER', PAL['r']!)
+          spawnBurst(ROOM.ER, PAL['r']!, 6)
           break
         case 'WrongChart':
           actors.current.push({ sprite: NURSE, path: [ROOM.WARD, DOOR.WARD, { x: 80, y: 52 }, DOOR.ER, ROOM.ER], t0: now, speed: 70, life: 1 })
           actors.current.push({ sprite: CHART, path: [ROOM.WARD, DOOR.WARD, { x: 80, y: 52 }, DOOR.ER, ROOM.ER], t0: now + 0.05, speed: 70, life: 1 })
           shakeUntil.current = now + 0.4
+          flash('WARD', PAL['r']!)
+          flash('ER', PAL['r']!)
+          spawnBurst(ROOM.WARD, PAL['r']!, 5)
           break
         case 'LabBatchDropped':
           for (let k = 0; k < 4; k++) actors.current.push({ sprite: CHART, path: [{ x: 100 + k * 12, y: 14 }, { x: 100 + k * 12, y: 42 }], t0: now + k * 0.12, speed: 40, life: 1.5 })
+          flash('LAB', PAL['r']!)
+          spawnBurst(ROOM.LAB, PAL['r']!, 6)
           break
         case 'BedsLocked':
           lockedUntil.current = now + 6
+          flash('WARD', PAL['r']!)
           break
         case 'CmoStress':
           stressUntil.current = now + 3
+          flash('CMO', PAL['a']!)
           break
         case 'RetryStorm':
           for (let k = 0; k < 3; k++) actors.current.push({ sprite: ENVELOPE, path: [{ x: 0, y: 60 + k * 3 }, { x: ENTRANCE.x + 4 + k * 5, y: 50 }], t0: now + k * 0.15, speed: 50, life: 3 })
+          spawnBurst(ENTRANCE, PAL['a']!, 5)
           break
       }
       void room
     }
-  }, [events])
+    wakeRef.current()
+  }, [events, load])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -180,6 +241,7 @@ export function HospitalFloor({ events, load }: Props) {
     reduced.current = mq.matches
     const onMq = () => {
       reduced.current = mq.matches
+      wake()
     }
     mq.addEventListener('change', onMq)
     const base = bakeFloorplan()
@@ -197,14 +259,29 @@ export function HospitalFloor({ events, load }: Props) {
     ro.observe(wrap)
 
     const frame = () => {
+      raf = 0
       const now = performance.now() / 1000
       ctx.imageSmoothingEnabled = false
       ctx.save()
       if (!reduced.current && now < shakeUntil.current) ctx.translate(Math.round((Math.random() - 0.5) * 3), 0)
       ctx.drawImage(base, 0, 0)
+      let anyFlash = false
+      for (const rk of ['ER', 'LAB', 'WARD', 'CMO'] as const) {
+        const rf = roomFlash.current[rk]
+        if (rf && now < rf.until) {
+          anyFlash = true
+          const [rx, ry, rw, rh] = ROOM_RECT[rk]
+          ctx.strokeStyle = rf.color
+          ctx.lineWidth = 1
+          ctx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh - 1)
+        } else if (rf) {
+          delete roomFlash.current[rk]
+        }
+      }
       if (now < lockedUntil.current) drawSprite(ctx, LOCK, ROOM.WARD.x - 2, ROOM.WARD.y - 3)
-      if (now < stressUntil.current && Math.floor(now * 4) % 2 === 0) drawSprite(ctx, STAR, ROOM.CMO.x + 12, ROOM.CMO.y - 12)
+      if (now < stressUntil.current && (reduced.current || Math.floor(now * 4) % 2 === 0)) drawSprite(ctx, STAR, ROOM.CMO.x + 12, ROOM.CMO.y - 12)
       drawSprite(ctx, NURSE, ROOM.CMO.x, ROOM.CMO.y)
+      drawSprite(ctx, NURSE, 140, 22) // stationary lab tech in LAB
       // envelope pile reflects buffer load
       const pile = Math.round(loadRef.current * 8)
       for (let k = 0; k < pile; k++) drawSprite(ctx, ENVELOPE, 6 + (k % 4) * 6, 42 - Math.floor(k / 4) * 4)
@@ -230,16 +307,44 @@ export function HospitalFloor({ events, load }: Props) {
         }
         const total = a.path.reduce((s, p, i) => (i === 0 ? 0 : s + Math.hypot(p.x - (a.path[i - 1]?.x ?? 0), p.y - (a.path[i - 1]?.y ?? 0))), 0)
         if (done && t - total / a.speed > a.life) return false
+        const stepBob = !done && !reduced.current ? Math.floor(now * 8) % 2 : 0
         const bob = a.bob && !reduced.current ? Math.sin(now * 6) * 1.5 : 0
-        drawSprite(ctx, a.sprite, pos.x - 2, pos.y - 3 + bob)
+        drawSprite(ctx, a.sprite, pos.x - 2, pos.y - 3 + bob - stepBob)
         return true
       })
+
+      if (!reduced.current) {
+        particles.current = particles.current.filter((p) => {
+          const dt = now - p.t0
+          if (dt < 0 || dt > p.life) return false
+          ctx.fillStyle = p.color
+          ctx.fillRect(Math.round(p.x + p.vx * dt), Math.round(p.y + p.vy * dt), 1, 1)
+          return true
+        })
+      } else {
+        particles.current = []
+      }
       ctx.restore()
-      raf = requestAnimationFrame(frame)
+
+      const active =
+        actors.current.length > 0 ||
+        particles.current.length > 0 ||
+        anyFlash ||
+        now < lockedUntil.current ||
+        now < stressUntil.current ||
+        now < shakeUntil.current
+      if (active) raf = requestAnimationFrame(frame)
     }
-    raf = requestAnimationFrame(frame)
+
+    const wake = () => {
+      if (!raf) raf = requestAnimationFrame(frame)
+    }
+    wakeRef.current = wake
+    wake()
+
     return () => {
-      cancelAnimationFrame(raf)
+      wakeRef.current = () => {}
+      if (raf) cancelAnimationFrame(raf)
       ro.disconnect()
       mq.removeEventListener('change', onMq)
     }

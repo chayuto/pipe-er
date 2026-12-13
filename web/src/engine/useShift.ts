@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { randomSeed, WasmShift } from './wasm'
 import type {
   ActionResult,
@@ -16,6 +16,11 @@ const TICK_MS = 100
 const MAX_DT_MS = 500
 const MAX_EVENTS = 40
 
+export interface AutoHandledState {
+  pulse: number
+  count: number
+}
+
 export interface ShiftView {
   info: ShiftInfo | null
   snap: TickSnapshot | null
@@ -27,6 +32,9 @@ export interface ShiftView {
   userPaused: boolean
   /** Bumps after every accepted action, so views re-fetch changed bytes. */
   revision: number
+  /** Bumps after every dispatch (including failed actions) for toast animation keys. */
+  actionSeq: number
+  autoHandled: AutoHandledState
   dispatch: (action: ShiftAction) => ActionResult | null
   message: (id: number) => ParsedMessage | null
   setPaused: (paused: boolean) => void
@@ -58,6 +66,8 @@ export function useShift(spec: ShiftSpec): ShiftView {
   const [summary, setSummary] = useState('')
   const [userPaused, setUserPausedState] = useState(false)
   const [revision, setRevision] = useState(0)
+  const [actionSeq, setActionSeq] = useState(0)
+  const [autoHandled, setAutoHandled] = useState<AutoHandledState>({ pulse: 0, count: 0 })
 
   const handleRef = useRef<WasmShift | null>(null)
   const pausedRef = useRef(false)
@@ -65,6 +75,7 @@ export function useShift(spec: ShiftSpec): ShiftView {
   const lastRef = useRef(0)
   const overRef = useRef(false)
   const seqRef = useRef(0)
+  const prevResolvedRef = useRef(0)
 
   const absorb = useCallback((s: TickSnapshot) => {
     setSnap(s)
@@ -99,7 +110,9 @@ export function useShift(spec: ShiftSpec): ShiftView {
     }
     if (document.hidden || startPaused) h.pause()
     setInfo(shiftInfo)
-    absorb(h.snapshot() as TickSnapshot)
+    const initSnap = h.snapshot() as TickSnapshot
+    prevResolvedRef.current = initSnap.resolved
+    absorb(initSnap)
     setChat(h.chat_log() as ChatMessage[])
     lastRef.current = performance.now()
 
@@ -109,6 +122,11 @@ export function useShift(spec: ShiftSpec): ShiftView {
       lastRef.current = now
       if (overRef.current || pausedRef.current || hiddenRef.current || dt <= 0) return
       const s = h.tick(dt) as TickSnapshot
+      if (s.resolved > prevResolvedRef.current && s.rules.length > 0) {
+        const delta = s.resolved - prevResolvedRef.current
+        setAutoHandled((p) => ({ pulse: p.pulse + 1, count: p.count + delta }))
+      }
+      prevResolvedRef.current = s.resolved
       absorb(s)
       finishIfOver(h, s)
     }, TICK_MS)
@@ -160,10 +178,16 @@ export function useShift(spec: ShiftSpec): ShiftView {
         r = { ok: false, message: e instanceof Error ? e.message : String(e), ack: '', outcome: null, score_delta: 0, tech_debt: 0, events: [], chat: [] }
       }
       setLastAction(r)
+      setActionSeq((n) => n + 1)
       if (r.chat.length > 0) setChat((prev) => [...prev, ...r.chat])
       if (r.events.length > 0) addEvents(r.events)
       if (r.ok) setRevision((n) => n + 1)
       const s = h.snapshot() as TickSnapshot
+      if (action.type === 'SetPipelineRules' && s.resolved > prevResolvedRef.current && s.rules.length > 0) {
+        const delta = s.resolved - prevResolvedRef.current
+        setAutoHandled((p) => ({ pulse: p.pulse + 1, count: p.count + delta }))
+      }
+      prevResolvedRef.current = s.resolved
       absorb(s)
       finishIfOver(h, s)
       return r
@@ -176,5 +200,23 @@ export function useShift(spec: ShiftSpec): ShiftView {
     return h ? ((h.message(id) as ParsedMessage | null) ?? null) : null
   }, [])
 
-  return { info, snap, events, chat, lastAction, records, summary, userPaused, revision, dispatch, message, setPaused }
+  return useMemo(
+    () => ({
+      info,
+      snap,
+      events,
+      chat,
+      lastAction,
+      records,
+      summary,
+      userPaused,
+      revision,
+      actionSeq,
+      autoHandled,
+      dispatch,
+      message,
+      setPaused,
+    }),
+    [info, snap, events, chat, lastAction, records, summary, userPaused, revision, actionSeq, autoHandled, dispatch, message, setPaused],
+  )
 }

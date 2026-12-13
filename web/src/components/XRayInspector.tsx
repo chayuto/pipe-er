@@ -20,6 +20,7 @@ interface Props {
   selectable?: boolean
   range?: [number, number] | null
   onRange?: (r: [number, number] | null) => void
+  onTokenHover?: () => void
 }
 
 function tokenLabel(t: TokenSpan): string {
@@ -63,10 +64,11 @@ function buildLines(p: ParsedMessage, limit: number): Cell[][] {
   return lines
 }
 
-function XRayInner({ parsed, hex, brush, onBrush, emptyText, selectable, range, onRange }: Props) {
+function XRayInner({ parsed, hex, brush, onBrush, emptyText, selectable, range, onRange, onTokenHover }: Props) {
   const [hover, setHover] = useState<number | null>(null)
   const anchor = useRef<number | null>(null)
   const lastEnd = useRef<number | null>(null)
+  const firedHover = useRef(false)
 
   // Built once per parse; hover lookups are O(1) and never touch WASM.
   const model = useMemo(() => {
@@ -83,6 +85,10 @@ function XRayInner({ parsed, hex, brush, onBrush, emptyText, selectable, range, 
   const onMove = (e: React.MouseEvent) => {
     const raw = (e.target as HTMLElement).dataset['i']
     const i = raw === undefined ? null : Number(raw)
+    if (i !== null && !firedHover.current && onTokenHover) {
+      firedHover.current = true
+      onTokenHover()
+    }
     setHover((prev) => (prev === i ? prev : i))
     if (selectable && onRange && anchor.current !== null && i !== null && i !== lastEnd.current) {
       lastEnd.current = i
