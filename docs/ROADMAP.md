@@ -93,7 +93,7 @@ PHI scrubber, Endless mode, emoji share grid, mobile layout, Playwright E2E, com
 ## 3. Current state (verified 2026-12-13)
 
 - **Now:** M1–M4.3 done and deployed at <https://chayuto.github.io/pipe-er/> (`origin` = `github.com/chayuto/pipe-er`,
-  Pages source = GitHub Actions). Open: human cross-browser/ear QA in `docs/QA.md`, optional license choice from MIT default, and M4.4 launch. The bullets below are the
+  Pages source = GitHub Actions). Open: human cross-browser/ear QA in `docs/QA.md` and M4.4 launch. The bullets below are the
   original 2026-12-12 snapshot, kept for history.
 - Git (2026-12-12): one commit (`4af6dc3` starter pack). `Cargo.toml`, `crates/`, `docs/research/` were **untracked**. No remote.
 - Toolchain on this machine: Rust/cargo 1.99, `wasm32-unknown-unknown` target installed, `wasm-opt` installed,
@@ -287,7 +287,7 @@ Difficulty: ★ easy · ★★ moderate · ★★★ hard (take extra care; cons
   (`cache: pnpm`); `pnpm install --frozen-lockfile`; typecheck; build; on `main` only: `actions/upload-pages-artifact`
   (`web/dist`) + `actions/deploy-pages` (permissions `pages: write`, `id-token: write`). Write the gz size to the job summary.
   Pin every action to a released major version. *Needs the user to create the GitHub repo and enable Pages (Settings → Pages → GitHub Actions).*
-- [x] **M3.8 ★ `README.md` + `LICENSE`** (README + MIT LICENSE done; no licence answer, so the documented default MIT stands — the user can still switch to the split) — README per §2.1 shape, HL7® notice, synthetic-data statement, measured wasm size,
+- [x] **M3.8 ★ `README.md` + `LICENSE`** (README + MIT LICENSE confirmed by the user) — README per §2.1 shape, HL7® notice, synthetic-data statement, measured wasm size,
   local build commands. **Ask the user** which licence: MIT only (current `Cargo.toml`) or the research's split
   (MIT code + CC BY-NC-SA 4.0 for scenarios/text). Default to MIT if no answer.
 - [x] **Gate 3 (passed 2026-12-13)** — all Gate 2 commands + CI green on a PR (#1, run 49036182414) + deployed page loads under `/pipe-er/`. User asked to continue straight into M4.
@@ -466,3 +466,4 @@ Append newest at the bottom. Format: `YYYY-MM-DD · task · result · commands �
   Upgraded `README.md` with the hero GIF, 5-panel Visual Showcase, Campaign & Modes table, Architecture + ADR links,
   and final measured metrics (56 Rust tests, 10 Playwright E2E specs, 60,115 B gz `.wasm`, 87.32 KB gz JS, 2.83 KB gz CSS).
   Ticked M4.3; only human-only QA items (`docs/QA.md`), optional MIT-vs-split license choice, and M4.4 launch remain.
+- 2026-12-13 · License confirmed · User confirmed **MIT** license (`LICENSE`, `Cargo.toml`, `README.md` all consistent).
