@@ -1052,4 +1052,108 @@ test.describe('Pipe ER QA Matrix', () => {
     expect(await page.evaluate(() => window.location.hash)).toBe('')
     expect(errors).toEqual([])
   })
+
+  test('Stage 3: Sandbox PHI scrubber, pipeline diff, and extended MRG/ERR X-Ray labels', async ({ page }) => {
+    const errors = watchErrors(page)
+    await waitForEngine(page)
+
+    await page.getByTestId('tab-sandbox').click()
+    const input = page.getByTestId('sandbox-input')
+    const sample =
+      'MSH|^~\\&|ADT|PIPE_ER|ENGINE|HOSP|20261212020000||ADT^A40|MRG1|P|2.5.1\n' +
+      'PID|1||99887766^^^REALHOSP^MR~987654321^^^SSA^SS&CLINIC||DOE^JANE||19741129|F|||742 REAL ST^^REALCITY^CA^94107||415-892-1122|||||ACCT-9911|987-65-4321\n' +
+      'MRG|776655^^^REALHOSP^MR||OLDACCT1||||OLDNAME^JANE\n' +
+      'ERR|PID^1^3|PID^1^3|207|E|||BAD MRN|Patient identifier invalid\n'
+    await input.fill(sample)
+    await expect(page.getByTestId('xray-inspector')).toContainText('MRG1')
+
+    // Verify extended MRG segment & ERR field labels in X-Ray hover (MLLP adds +1 byte at offset 0)
+    const mrgSegOffset = sample.indexOf('MRG|') + 1
+    const mrg3Offset = sample.indexOf('OLDACCT1') + 1
+    const errOffset = sample.indexOf('Patient identifier invalid') + 1
+    await page.locator(`[data-testid="xray-surface"] [data-i="${mrgSegOffset}"]`).hover()
+    await expect(page.getByTestId('xray-ribbon')).toContainText(/MRG: Patient Merge Info/)
+    await page.locator(`[data-testid="xray-surface"] [data-i="${mrg3Offset}"]`).hover()
+    await expect(page.getByTestId('xray-ribbon')).toContainText(/MRG-3: Prior Account ID/)
+    await page.locator(`[data-testid="xray-surface"] [data-i="${errOffset}"]`).hover()
+    await expect(page.getByTestId('xray-ribbon')).toContainText(/ERR-8: Human Error Message/)
+
+    // Scrub PHI in 1 click
+    await page.getByTestId('sandbox-scrub-phi').click()
+    await expect(page.getByTestId('sandbox-scrub-status')).toContainText('pseudonymized locally')
+    const scrubbed = await input.inputValue()
+    for (const rawSecret of ['99887766', '987654321', 'REALHOSP', 'CLINIC', 'DOE', 'JANE', '19741129', '742 REAL ST', '415-892-1122', 'ACCT-9911', '987-65-4321', 'OLDACCT1', 'OLDNAME']) {
+      expect(scrubbed).not.toContain(rawSecret)
+    }
+    expect(scrubbed).toContain('SYN-')
+    expect(scrubbed).toContain('555-01')
+    expect(scrubbed).toContain('000-00-')
+
+    // Test Pipeline & Diff on Fixture 3A
+    await page.getByTestId('sandbox-sample-1').click()
+    await expect(page.getByTestId('xray-diag-NON_STANDARD_DELIMITER')).toBeVisible()
+    await page.getByTestId('btn-toggle-sandbox-diff').click()
+    await expect(page.getByTestId('sandbox-diff-summary')).toContainText('→ 0 finding(s)')
+    await expect(page.getByTestId('sandbox-diff')).toContainText('- MSH#')
+    await expect(page.getByTestId('sandbox-diff')).toContainText('+ MSH|')
+    await page.getByTestId('sandbox-load-fixed').click()
+    await expect(page.getByTestId('xray-verdict')).toContainText('clean')
+    expect(errors).toEqual([])
+  })
+
+  test('Stage 3: #puzzle=v1. custom puzzle composer round-trip, auto-PHI scrub, playback & error handling', async ({ page }) => {
+    const errors = watchErrors(page)
+    await waitForEngine(page)
+
+    await page.getByTestId('tab-sandbox').click()
+    await page.getByTestId('sandbox-input').fill(
+      'MSH|^~\\&|LAB|PIPE_ER|ENG|HOSP|20261212020000||ADT^A01|PZ1|P|2.5.1\n' +
+        'PID|1||SENSITIVE-999^^^FAC^MR||TESTPERSON^ALICE||19800202|F\n' +
+        'PV1|1|E|ER^01^A\n',
+    )
+    await page.getByTestId('btn-toggle-puzzle-composer').click()
+    await expect(page.getByTestId('puzzle-autoscrub')).toBeChecked()
+
+    await page.getByTestId('puzzle-title').fill('Night Lab Case')
+    await page.getByTestId('puzzle-exp').selectOption('AA')
+    await page.getByTestId('puzzle-note').fill('Verify MRN')
+    await page.getByTestId('puzzle-add-msg').click()
+    await expect(page.getByTestId('puzzle-length-meter')).toContainText('/ 1800 chars')
+
+    await page.evaluate(() => {
+      ;(window as unknown as { __copiedUrl?: string }).__copiedUrl = ''
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (s: string) => {
+            ;(window as unknown as { __copiedUrl?: string }).__copiedUrl = s
+          },
+        },
+      })
+    })
+    await page.getByTestId('btn-copy-puzzle').click()
+    await expect(page.getByTestId('puzzle-copy-status')).toContainText('Link copied')
+    const copiedUrl = await page.evaluate(() => (window as unknown as { __copiedUrl?: string }).__copiedUrl ?? '')
+    expect(copiedUrl).toContain('#puzzle=v1.')
+
+    // Fresh navigation to the shared #puzzle=v1. URL
+    await page.goto(copiedUrl)
+    await page.getByTestId('puzzle-banner').waitFor({ state: 'visible' })
+    await expect(page.getByTestId('puzzle-banner')).toContainText('Night Lab Case')
+    await expect(page.getByTestId('puzzle-banner')).toContainText('Verify MRN')
+
+    const surfaceText = await page.getByTestId('xray-surface').innerText()
+    expect(surfaceText).toContain('SYN-')
+    expect(surfaceText).not.toContain('SENSITIVE-999')
+    expect(surfaceText).not.toContain('TESTPERSON')
+
+    await page.keyboard.press('a')
+    await expect(page.getByTestId('custom-puzzle-end')).toBeVisible()
+    await expect(page.getByTestId('custom-puzzle-score')).toContainText('Score 1/1')
+
+    // Malformed #puzzle= link displays friendly error panel instead of crashing
+    await page.goto('./#puzzle=v1.not-valid-base64!!!')
+    await expect(page.getByTestId('puzzle-error')).toBeVisible()
+    expect(errors).toEqual([])
+  })
 })
